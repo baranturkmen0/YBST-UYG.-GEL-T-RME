@@ -21,8 +21,11 @@
           <span>YBST Topluluğu</span>
         </span>
       </a>
-      <nav class="navigation" aria-label="Oda">
-        <a class="nav-link" data-nav="room" href="/" aria-current="page"><span class="icon" aria-hidden="true">bolt</span><span>Odak odası</span></a>
+      <nav class="navigation" aria-label="Çalışma alanları">
+        <a class="nav-link" data-nav="ybst" href="/" aria-current="page"><span class="icon" aria-hidden="true">groups</span><span>Odak odası</span></a>
+        <a class="nav-link" data-nav="yks" href="/yks"><span class="icon" aria-hidden="true">edit_note</span><span>YKS odası</span></a>
+        <a class="nav-link" data-nav="lgs" href="/lgs"><span class="icon" aria-hidden="true">person</span><span>LGS odası</span></a>
+        <a class="nav-link nav-solo" data-nav="solo" href="/bireysel"><span class="icon" aria-hidden="true">timer</span><span>Bireysel çalışma</span></a>
         <a class="nav-link" data-nav="history" href="/gecmis"><span class="icon" aria-hidden="true">history</span><span>Oturum geçmişi</span></a>
         <a class="nav-link nav-admin" data-nav="admin" href="/admin"><span class="icon" aria-hidden="true">admin_panel_settings</span><span>Yönetim paneli</span></a>
       </nav>
@@ -40,6 +43,10 @@
             <p id="page-description">Hedefini yaz, YBST ile aynı anda odaklan.</p>
           </div>
           <div class="heading-actions">
+            <div class="select-wrap room-switch" id="room-switch" hidden>
+              <select id="room-select" aria-label="Çalışma odası"></select>
+              <span class="icon" aria-hidden="true">expand_more</span>
+            </div>
             <button class="button button-quiet" id="share-room" type="button">
               <span class="icon" aria-hidden="true">link</span><span>Odayı paylaş</span>
             </button>
@@ -85,21 +92,30 @@
             <p class="panel-description" id="focus-description">Bu oturumda ne üzerinde çalışacaksın? Hedefin, oturum sonunda herkesle paylaşılır.</p>
 
             <form id="focus-form" method="post" class="stack-form">
-              <label for="name">Görünen adın</label>
+              <label id="name-label" for="name">Görünen adın</label>
               <input id="name" name="name" type="text" autocomplete="nickname" maxlength="32" placeholder="Örn. Deniz" required disabled>
-              <label for="focus">Bu oturumdaki hedefin</label>
+              <div class="field" id="subject-field" hidden>
+                <label for="subject">Çalışacağın ders</label>
+                <div class="select-wrap">
+                  <select id="subject" name="subject"></select>
+                  <span class="icon" aria-hidden="true">expand_more</span>
+                </div>
+              </div>
+              <label id="focus-label" for="focus">Bu oturumdaki hedefin</label>
               <div class="textarea-wrap">
                 <textarea id="focus" name="focus" rows="3" maxlength="160" placeholder="Örn. Kulüp sitesinin ana sayfasını tasarlamak" aria-describedby="focus-description" required disabled></textarea>
                 <span class="character-count" id="character-count" aria-hidden="true">0 / 160</span>
               </div>
               <button class="button button-primary full-width" id="save-focus" type="submit" disabled><span class="icon" id="save-icon" aria-hidden="true">add</span><span id="save-label">Odaya katıl</span></button>
               <p class="form-feedback" id="focus-feedback" role="status" hidden></p>
+              <p class="form-feedback" id="entry-visibility" role="status" hidden>Bu katılımı yalnızca sen ve yönetici görebilirsiniz.</p>
             </form>
+            <a class="quiet-link personal-link" href="/bireysel" data-room-link="/bireysel"><span class="icon" aria-hidden="true">timer</span>Kendi sayacınla çalış</a>
 
             <div class="finished-note" id="finished-note" hidden>
               <span class="feature-icon"><span class="icon" aria-hidden="true">check</span></span>
               <p>Bu oturumun odak konuları aşağıda.</p>
-              <a class="button button-quiet" href="/gecmis"><span class="icon" aria-hidden="true">history</span>Oturum geçmişi</a>
+              <a class="button button-quiet" href="/gecmis" data-room-link="/gecmis"><span class="icon" aria-hidden="true">history</span>Oturum geçmişi</a>
             </div>
           </section>
 
@@ -131,7 +147,67 @@
             </form>
             <p class="form-feedback" id="admin-feedback" role="status" hidden></p>
           </section>
+
+          <section class="panel focus-panel" id="solo-panel" aria-labelledby="solo-heading" hidden>
+            <div class="feature-icon"><span class="icon" aria-hidden="true">bolt</span></div>
+            <h2 id="solo-heading">Kendi çalışma tempon</h2>
+            <p class="panel-description">Odak süreni seç, ardından kısa bir mola ver.</p>
+            <form id="solo-form" class="stack-form" method="post">
+              <div class="mode-buttons" aria-label="Sayaç türü">
+                <button class="duration-option" data-solo-mode="focus" type="button" aria-pressed="true">Odak</button>
+                <button class="duration-option" data-solo-mode="break" type="button" aria-pressed="false">Mola</button>
+              </div>
+              <div class="duration-controls" id="solo-duration">
+                <label for="solo-minutes">Süre (dakika)</label>
+                <div class="duration-pills" aria-label="Önerilen süreler">
+                  <button class="duration-option" data-solo-preset type="button"></button>
+                  <button class="duration-option" data-solo-preset type="button"></button>
+                  <button class="duration-option" data-solo-preset type="button"></button>
+                </div>
+                <input id="solo-minutes" type="number" min="1" max="120" value="25" inputmode="numeric" required>
+              </div>
+              <button class="button button-primary full-width" id="solo-action" type="submit"><span class="icon" aria-hidden="true">play_arrow</span><span>Odak turu başlat</span></button>
+              <button class="button button-outline full-width" id="solo-reset" type="button" hidden><span class="icon" aria-hidden="true">refresh</span>Sıfırla</button>
+              <label class="sound-option"><input type="checkbox" id="solo-sound">Süre sonunda ses çal</label>
+              <p class="form-feedback" id="solo-feedback" role="status" hidden></p>
+            </form>
+          </section>
         </div>
+
+        <section class="panel people-panel" id="solo-progress" aria-labelledby="solo-progress-title" hidden>
+          <div class="panel-heading">
+            <div class="people-title">
+              <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">schedule</span></span>
+              <div>
+                <h2 id="solo-progress-title">Bugünkü ilerlemen</h2>
+                <p id="solo-progress-copy">Tamamladığın odak turları bu tarayıcıda kaydedilir.</p>
+              </div>
+            </div>
+          </div>
+          <dl class="progress-grid">
+            <div><dt>Tamamlanan odak turu</dt><dd id="solo-round-count">0</dd></div>
+            <div><dt>Odak dakikası</dt><dd id="solo-focus-minutes">0</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel people-panel" id="moderation-panel" aria-labelledby="moderation-title" hidden>
+          <div class="panel-heading moderation-heading">
+            <div class="people-title">
+              <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">groups</span></span>
+              <div>
+                <h2 id="moderation-title">Katılımları yönet</h2>
+                <p>Oturum kayıtlarının odada ve geçmişte görünürlüğünü düzenle.</p>
+              </div>
+            </div>
+            <div class="select-wrap">
+              <select id="moderation-select" aria-label="Yönetilecek oturum"><option value="current">Bu oturum</option></select>
+              <span class="icon" aria-hidden="true">expand_more</span>
+            </div>
+          </div>
+          <p class="form-feedback moderation-feedback" id="moderation-feedback" role="status" hidden></p>
+          <div class="empty-state" id="moderation-empty"><span class="icon" aria-hidden="true">groups</span><div><strong>Katılım kaydı yok</strong><p>Bir katılımcı hedefini kaydettiğinde burada görünecek.</p></div></div>
+          <ul class="moderation-list" id="moderation-list" hidden></ul>
+        </section>
 
         <section class="panel people-panel" id="people-panel" aria-labelledby="people-heading">
           <div class="panel-heading">

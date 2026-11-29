@@ -1,29 +1,34 @@
 # Mini Pomodoro · YBST
 
-YBST Uygulama ve Platform Geliştirme ekibinin ortak odak odası. Katılımcılar görünen adlarını ve hedeflerini yazar. Yönetici ortak sayacı yönetir. Oturum bittiğinde odak konuları oda ekranında ve oturum geçmişinde görünür.
+YBST Uygulama ve Platform Geliştirme ekibinin ortak çalışma platformu. YBST, YKS ve LGS odaları ayrı sayaç ve geçmiş tutar. Bireysel çalışma ekranında öğrenciler kendi odak ve mola sayaçlarını başlatabilir.
 
 | Yol | İşlev |
 | --- | --- |
-| / | Ortak sayaç, katılım ve oturum sonuçları |
-| /admin | Yönetici girişi, süre seçimi, başlatma, duraklatma, devam etme, bitirme ve yeni oturum açma |
-| /gecmis | Tamamlanan son 12 oturum |
-| /api/room | Ortak oda durumu ve yetkilendirilmiş işlemler |
+| / | YBST odası, ortak sayaç ve oturum sonuçları |
+| /yks | TYT, AYT ve YDT ders seçimi ile ortak çalışma |
+| /lgs | Sözel ve sayısal ders seçimi ile ortak çalışma |
+| /bireysel | Kişisel odak, mola, isteğe bağlı sesli uyarı ve günlük ilerleme |
+| /admin | Oda seçimi, sayaç, oturum ve katılım görünürlüğü yönetimi |
+| /gecmis | Seçilen odanın tamamlanan son 12 oturumu |
+| /api/room | Ortak oda durumu ve oda işlemleri |
 
-Her oturum en çok 200 kişinin katılımını destekler. Katılımcı adları odaya katılınca, hedefler ise sayaç bittiğinde herkese açılır. Tarihler Türkiye saatiyle gösterilir.
+Her ortak oturumda 200 kişilik katılım sınırı vardır. YKS ve LGS odalarında takma ad ve ders seçimiyle katılım sağlanır. Katılımcı isterse kısa bir hedef ekler. Takma adlar katılım anında, seçilen dersler ve hedefler oturum bitince görünür. Yönetici, geçerli ve arşivlenmiş oturumlardaki katılımları gizleyebilir veya yeniden gösterebilir. [ÖSYM YKS kılavuzu](https://www.osym.gov.tr/2026yuksekogretim-kurumlari-sinavi-yks-kilavuzu) · [MEB LGS uygulama kılavuzu](https://www.meb.gov.tr/meb_iys_dosyalar/2026_04/03170012_LGS_Basvuru_ve_Uygulama_Kilavuzu_2026_.pdf)
+
+Bireysel sayaç, seçilen süreler ve tamamlanan turlar tarayıcıda saklanır. Sayfa yenilendiğinde sayaç aynı bitiş zamanından devam eder. Yalnızca tamamlanan odak süreleri günlük ilerlemeye eklenir. Günler ve ortak oturum tarihleri Türkiye saatine göre gösterilir. [Bireysel sayaç kodu](public/assets/solo.js)
 
 ## Bileşenler
 
-- Tarayıcı, oda durumunu aynı kaynaktan periyodik olarak alır ve sayacı sunucunun bitiş zamanına göre çizer. [Tarayıcı kodu](public/assets/app.js)
+- Tarayıcı, seçilen odanın durumunu aynı kaynaktan periyodik olarak alır ve sayacı sunucunun bitiş zamanına göre çizer. [Tarayıcı kodu](public/assets/app.js)
 - Vercel Function, istek gövdesini ve kaynağını kontrol eder, çerezleri doğrular ve oda işlemlerini yürütür. [API](api/room.js)
 - Oturum durum makinesi, geçerli sayaç geçişlerini, katılım kurallarını ve hedeflerin ne zaman görünür olacağını belirler. [Oda kuralları](server/room.js)
-- Özel Vercel Blob deposu odayı ve arşivi saklar. API güncel veriyi okur ve ETag koşuluyla yazar. Başka bir istek bu sırada değişiklik yaptıysa yeni durumu okuyup işlemi tekrar dener. [Depolama kodu](server/store.js) · [Vercel Blob koşullu yazma](https://vercel.com/docs/vercel-blob#conditional-writes) · [Tutarlı okuma](https://vercel.com/changelog/vercel-blob-now-supports-consistent-reads-on-private-storage)
+- Özel Vercel Blob deposu her odanın durumunu ve arşivini ayrı kaydeder. API güncel veriyi okur ve ETag koşuluyla yazar. Başka bir istek bu sırada değişiklik yaptıysa yeni durumu okuyup işlemi tekrar dener. [Depolama kodu](server/store.js) · [Vercel Blob koşullu yazma](https://vercel.com/docs/vercel-blob#conditional-writes) · [Tutarlı okuma](https://vercel.com/changelog/vercel-blob-now-supports-consistent-reads-on-private-storage)
 
 ## Kimlik doğrulama ve istek akışı
 
-1. **Odayı açma.** Tarayıcı GET /api/room isteği gönderir. API mevcut katılımcı çerezini doğrular, ilk ziyarette rastgele bir kimlik üretir ve imzalı bir çerez verir. Katılımcılar görünen adla girer, ayrıca hesap açmaları gerekmez. API mevcut turu ve ziyaretçinin kendi kaydını döndürür.
-2. **Katılma ve düzenleme.** Tarayıcı ad, odak hedefi ve güncel tur kimliğiyle POST /api/room isteği gönderir. Sunucu kişi kimliğini doğrulanmış çerezden alır ve aynı tarayıcının kaydını günceller. Tur bitene kadar başkalarının hedefleri API yanıtından çıkarılır.
+1. **Odayı açma.** Tarayıcı GET /api/room isteği gönderir. API mevcut katılımcı çerezini doğrular, ilk ziyarette rastgele bir kimlik üretir ve imzalı bir çerez verir. Katılımcılar görünen adla girer, ayrıca hesap açmaları gerekmez. API seçilen odanın mevcut turunu ve ziyaretçinin kendi kaydını döndürür. YKS ve LGS odaları room sorgu parametresiyle seçilir.
+2. **Katılma ve düzenleme.** Tarayıcı ad, odak hedefi ve güncel tur kimliğiyle POST /api/room isteği gönderir. Sunucu kişi kimliğini doğrulanmış çerezden alır ve aynı tarayıcının kaydını günceller. Sınav odalarında sunucu ders seçimini doğrular ve telefon, e-posta veya bağlantı biçimindeki girişleri reddeder. Tur bitene kadar başkalarının dersleri ve hedefleri yalnızca yetkili yönetim panelinde görünür.
 3. **Yönetici girişi.** /admin sayfası parolayı HTTPS üzerinden gönderir. Sunucu parolanın özetini, ortam değişkenindeki parolanın özetiyle sabit zamanlı karşılaştırır. Doğrulama başarılı olursa 8 saatlik yönetici çerezi verir. Bir istemcinin 10 dakikadaki altıncı hatalı denemesinden sonra gelen hatalı denemeler 429 alır. Depoya IP adresi yerine anahtarlı özeti yazılır.
-4. **Sayaç ve sonuçlar.** Sunucu her sayaç değişikliğinde yönetici çerezinin imzasını, rolünü ve son kullanma tarihini kontrol eder. POST istekleri aynı kaynaktan, JSON biçiminde gelmelidir. Başlatınca sunucu bir bitiş zamanı kaydeder. Süre dolduğunda sonraki GET yanıtı sonuçları açar. Yönetici, yeni bir oturum açtığında tamamlanan oturum arşive taşınır.
+4. **Sayaç ve sonuçlar.** Sunucu her sayaç değişikliğinde yönetici çerezinin imzasını, rolünü ve son kullanma tarihini kontrol eder. POST istekleri aynı kaynaktan, JSON biçiminde gelmelidir. Başlatınca sunucu bir bitiş zamanı kaydeder. Süre dolduğunda sonraki GET yanıtı sonuçları açar. Yönetici yeni bir oturum açtığında tamamlanan oturum arşive taşınır. Gizlenen kayıtların oda ve geçmiş yanıtlarında görünürlüğü kaldırılır.
 
 [API giriş noktası](api/room.js) · [Çerez doğrulaması ve kaynak kontrolü](server/security.js) · [Oda durumları](server/room.js)
 
@@ -34,7 +39,7 @@ Her oturum en çok 200 kişinin katılımını destekler. Katılımcı adları o
 | ADMIN_PASSWORD | Tek yönetici hesabının 16–128 karakterlik parolası. Vercel projesinde yalnızca sunucu ortamına eklenir. |
 | SESSION_SECRET | En az 32 karakterlik bağımsız rastgele imzalama anahtarı. Yönetici ve katılımcı imzaları farklı anahtarlarla üretilir. |
 | BLOB_READ_WRITE_TOKEN | Özel Blob deposuna sunucu erişimi sağlayan anahtar. Depo projeye bağlanınca Vercel tarafından atanır. |
-| Katılımcı çerezi | HMAC-SHA-256 imzalı, 30 gün geçerli. Rastgele kişi kimliği ve kayıttan sonra görünen adı taşır. |
+| Katılımcı çerezi | HMAC-SHA-256 imzalı, 30 gün geçerli. Rastgele kişi kimliği ve kayıttan sonra son odanın anahtarı ile görünen adı taşır. |
 | Yönetici çerezi | HMAC-SHA-256 imzalı, 8 saat geçerli. Ayrı rol ve imzalama anahtarı kullanır. |
 
 Çerezler HttpOnly ve SameSite=Lax olarak ayarlanır. Vercel’de Secure ve __Host- öneki de kullanılır. API yanıtları tarayıcı önbelleğine kaydedilmez. Çıkış yapmak tarayıcıdaki yönetici çerezini siler. Parola değiştirilip yeni dağıtım yapıldığında eski yönetici çerezleri yeni dağıtımda geçersiz olur. SESSION_SECRET değişirse iki tür çerez de geçersiz olur.

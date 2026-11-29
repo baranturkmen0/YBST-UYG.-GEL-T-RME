@@ -1,20 +1,29 @@
+import { resolveRoom, roomPage, studyRooms } from "./study-rooms.js";
+import { paintPhase, paintTime } from "./timer-display.js";
+
 const byId = (id) => document.getElementById(id);
-const pathname = location.pathname.replace(/\/+$/, "");
-const view = pathname === "/admin" ? "admin" : pathname === "/gecmis" ? "history" : "room";
+const pathname = location.pathname.replace(/\/+$/, "") || "/";
+const views = new Map([["/admin", "admin"], ["/gecmis", "history"], ["/bireysel", "solo"]]);
+const view = views.get(pathname) ?? "room";
 const adminView = view === "admin";
 const historyView = view === "history";
-const endpoint = historyView ? "/api/room?history=1" : "/api/room";
+const soloView = view === "solo";
+const requestedRoom = new URLSearchParams(location.search).get("room");
+const routeRoom = Object.keys(studyRooms).find((key) => studyRooms[key].path === pathname);
+const roomKey = routeRoom ?? (resolveRoom(requestedRoom) ? requestedRoom : "ybst");
+const room = studyRooms[roomKey];
+const roomTitle = room.shortName + " odası";
 const focusForm = byId("focus-form");
 const nameInput = byId("name");
 const focusInput = byId("focus");
+const subjectInput = byId("subject");
 const loginForm = byId("login-form");
 const passwordInput = byId("password");
 const timerForm = byId("timer-form");
 const minutesInput = byId("minutes");
 const durationOptions = document.querySelectorAll("[data-minutes]");
-const sessionStatus = byId("session-status");
-const dial = byId("dial");
-const timerText = byId("timer-value");
+const moderationSelect = byId("moderation-select");
+const moderationList = byId("moderation-list");
 
 const phases = {
   waiting: { label: "Hazırlık", caption: "ODAK SÜRESİ", note: "Başlamaya hazır" },
@@ -39,20 +48,65 @@ let toastTimeout;
 let offline = false;
 let lastPeople = "";
 let lastHistory = "";
+let lastModeration = "";
+let selectedSession = "current";
 
-if (view !== "room") {
-  byId("page-title").textContent = adminView ? "Yönetim paneli" : "Oturum geçmişi";
-  byId("page-description").textContent = adminView
-    ? "Ortak sayacı ve odak oturumlarını yönet."
-    : "Geçmiş oturumları ve birlikte neler yaptığımızı gör.";
-  document.title = byId("page-title").textContent + " · Mini Pomodoro";
+const headings = {
+  room: { title: room.title, description: room.description },
+  admin: { title: "Yönetim paneli", description: roomTitle + " için sayacı ve katılım kayıtlarını yönet." },
+  history: { title: "Oturum geçmişi", description: roomTitle + " için tamamlanan oturumları incele." },
+  solo: { title: "Bireysel çalışma", description: "Kendi sayacını başlat, odaklan ve molanı planla." },
+};
+
+function setupPage() {
+  document.body.dataset.room = roomKey;
+  const { title, description } = headings[view];
+  byId("page-title").textContent = title;
+  byId("page-description").textContent = description;
+  document.title = title + " · Mini Pomodoro";
   document.querySelector("[aria-current='page']").removeAttribute("aria-current");
-  document.querySelector("[data-nav='" + view + "']").setAttribute("aria-current", "page");
+  const activeNav = view === "room" ? roomKey : view;
+  document.querySelector("[data-nav='" + activeNav + "']").setAttribute("aria-current", "page");
+  for (const item of document.querySelectorAll("[data-room-link]")) item.href = roomPage(item.dataset.roomLink, roomKey);
+  for (const [path, page] of views) document.querySelector("[data-nav='" + page + "']").href = roomPage(path, roomKey);
   byId("room-grid").hidden = historyView;
-  byId("focus-panel").hidden = true;
+  byId("focus-panel").hidden = view !== "room";
   byId("admin-panel").hidden = !adminView;
-  byId("people-panel").hidden = true;
+  byId("people-panel").hidden = view !== "room";
   byId("history-panel").hidden = !historyView;
+  byId("solo-panel").hidden = !soloView;
+  byId("solo-progress").hidden = !soloView;
+  byId("share-room").hidden = soloView;
+
+  if (adminView || historyView) {
+    const select = byId("room-select");
+    for (const [key, config] of Object.entries(studyRooms)) {
+      select.add(new Option(config.shortName + " odası", key));
+    }
+    select.value = roomKey;
+    select.addEventListener("change", () => location.assign(roomPage(pathname, select.value)));
+    byId("room-switch").hidden = false;
+  }
+
+  if (view === "room" && room.groups) {
+    byId("name-label").textContent = "Takma adın";
+    nameInput.placeholder = "Örn. Gezgin";
+    byId("focus-label").textContent = "Odak hedefin (isteğe bağlı)";
+    focusInput.placeholder = room.example;
+    focusInput.required = false;
+    byId("focus-description").textContent = "Dersin ve hedefin oturum sonunda oda ziyaretçilerine görünür.";
+    byId("subject-field").hidden = false;
+    subjectInput.required = true;
+    const placeholder = new Option("Ders seç", "", true, true);
+    placeholder.disabled = true;
+    subjectInput.add(placeholder);
+    for (const group of room.groups) {
+      const optionGroup = element("optgroup");
+      optionGroup.label = group.label;
+      for (const [id, label] of group.subjects) optionGroup.append(new Option(label, id));
+      subjectInput.append(optionGroup);
+    }
+  }
 }
 
 function element(tag, className, text) {
@@ -93,7 +147,10 @@ async function requestRoom(body, signal) {
   const options = body
     ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
     : { signal, cache: "no-store" };
-  const response = await fetch(endpoint, options).catch(() => {
+  const query = new URLSearchParams({ room: roomKey });
+  if (historyView) query.set("history", "1");
+  if (adminView) query.set("manage", selectedSession);
+  const response = await fetch("/api/room?" + query, options).catch(() => {
     throw new Error("Odaya ulaşılamıyor. Lütfen yeniden dene.");
   });
   const data = await response.json().catch(() => null);
@@ -150,7 +207,7 @@ async function mutate(body, feedbackId, success = "") {
     return data;
   } catch (error) {
     feedback(feedbackId, error.message, true);
-    if (error.status === 401 && body.intent === "admin.timer") {
+    if (error.status === 401 && ["admin.timer", "admin.entry"].includes(body.intent)) {
       snapshot.admin = false;
       renderAdmin();
     }
@@ -166,6 +223,7 @@ function refreshControls() {
   const locked = !snapshot || offline || pendingWrite;
   nameInput.disabled = locked;
   focusInput.disabled = locked;
+  subjectInput.disabled = locked || !room.groups;
   byId("save-focus").disabled = locked;
   byId("login-button").disabled = locked;
   byId("timer-action").disabled = locked;
@@ -173,6 +231,8 @@ function refreshControls() {
   byId("logout").disabled = pendingWrite;
   minutesInput.disabled = locked || phase !== "waiting";
   for (const option of durationOptions) option.disabled = locked;
+  moderationSelect.disabled = locked;
+  for (const button of moderationList.querySelectorAll("button")) button.disabled = locked;
 }
 
 function updateCharacterCount() {
@@ -200,6 +260,7 @@ function updateView(data) {
   if (changedRound) {
     nameInput.value = data.ownEntry?.name || data.profile?.name || "";
     focusInput.value = data.ownEntry?.focus || "";
+    if (room.groups) subjectInput.value = data.ownEntry?.subjectId ?? "";
     feedback("focus-feedback", "");
     updateCharacterCount();
   }
@@ -208,12 +269,7 @@ function updateView(data) {
 
 function renderPhase() {
   const { status, durationMinutes, participants } = snapshot.round;
-  const phase = phases[status];
-  sessionStatus.dataset.status = status;
-  dial.dataset.status = status;
-  byId("status-label").textContent = phase.label;
-  byId("dial-caption").textContent = phase.caption;
-  byId("dial-note").textContent = phase.note;
+  paintPhase(status, phases[status]);
   byId("duration-label").textContent = durationMinutes + " dk odak";
   byId("timer-people").textContent = participants.length + " katılımcı";
 }
@@ -228,27 +284,22 @@ function tick() {
   if (status === "paused") remaining = pausedMs;
   if (status === "finished") remaining = 0;
 
-  const seconds = Math.ceil(remaining / 1000);
-  const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
-  const time = minutes + ":" + String(seconds % 60).padStart(2, "0");
-  if (timerText.textContent !== time) {
-    timerText.textContent = time;
-    timerText.classList.toggle("long-time", minutes.length > 2);
-  }
-  dial.style.setProperty("--progress", Math.min(100, 100 * remaining / totalMs) + "%");
+  paintTime(remaining, totalMs);
 
   if (status === "running" && remaining === 0 && !offline && !document.hidden) void refresh();
 }
 
-function personCard(person) {
-  const item = element("li", "person");
+function personCard(person, tag = "li") {
+  const item = element(tag, "person");
   const initial = Array.from(person.name)[0].toLocaleUpperCase("tr-TR");
   const avatar = element("span", "person-avatar", initial);
   avatar.setAttribute("aria-hidden", "true");
   const details = element("div", "person-details");
   const name = element("div", "person-name", person.name);
   if (person.isYou) name.append(element("span", "person-you", "Sen"));
+  if (person.hidden) name.append(element("span", "person-you", "Gizli"));
   details.append(name);
+  if (person.subject) details.append(element("p", "person-subject", person.subject));
   if (person.focus) details.append(element("p", "person-focus", person.focus));
   item.append(avatar, details);
   return item;
@@ -263,6 +314,7 @@ function renderRoom() {
   byId("focus-description").hidden = finished;
   byId("save-icon").textContent = snapshot.ownEntry ? "check" : "add";
   byId("save-label").textContent = snapshot.ownEntry ? "Hedefi güncelle" : "Odaya katıl";
+  byId("entry-visibility").hidden = !snapshot.ownEntry?.hidden;
 
   const signature = JSON.stringify([finished, participants]);
   if (signature === lastPeople) return;
@@ -278,7 +330,7 @@ function renderRoom() {
     ? "Bir sonraki oturumda hedefini yazarak katılabilirsin."
     : "Hedefini yazıp odaya katıl ya da bağlantıyı ekibinle paylaş.";
   const list = byId("people-list");
-  list.replaceChildren(...participants.map(personCard));
+  list.replaceChildren(...participants.map((person) => personCard(person)));
   list.hidden = !participants.length;
 }
 
@@ -296,6 +348,7 @@ function renderAdmin() {
   const primary = byId("timer-action");
   primary.querySelector(".icon").textContent = action.icon;
   primary.querySelector("span:last-child").textContent = action.label;
+  renderModeration(admin ? snapshot.moderation : null);
 }
 
 const dateFormat = new Intl.DateTimeFormat("tr-TR", {
@@ -303,6 +356,35 @@ const dateFormat = new Intl.DateTimeFormat("tr-TR", {
   timeStyle: "short",
   timeZone: "Europe/Istanbul",
 });
+
+function renderModeration(data) {
+  byId("moderation-panel").hidden = !data;
+  const signature = JSON.stringify(data ?? null);
+  if (signature === lastModeration) return;
+  lastModeration = signature;
+  if (!data) {
+    moderationList.replaceChildren();
+    return;
+  }
+  if (!data.roundId) selectedSession = "current";
+  const options = data.archived.map(({ id, endedAt }) => new Option(dateFormat.format(endedAt), id));
+  moderationSelect.replaceChildren(new Option("Bu oturum", "current"), ...options);
+  moderationSelect.value = selectedSession;
+  const entries = data.entries.map((person) => {
+    const item = element("li", "moderation-entry");
+    const action = element("button", "button button-quiet", person.hidden ? "Göster" : "Gizle");
+    action.type = "button";
+    action.dataset.entryId = person.id;
+    action.dataset.hide = String(!person.hidden);
+    action.setAttribute("aria-label", person.name + (person.hidden ? " kaydını göster" : " kaydını gizle"));
+    action.disabled = pendingWrite || offline;
+    item.append(personCard(person, "div"), action);
+    return item;
+  });
+  moderationList.replaceChildren(...entries);
+  moderationList.hidden = entries.length === 0;
+  byId("moderation-empty").hidden = entries.length > 0;
+}
 
 function historyCard(round, expanded) {
   const item = element("details", "history-item");
@@ -318,7 +400,7 @@ function historyCard(round, expanded) {
   const people = element("div", "history-people");
   if (round.participants.length) {
     const list = element("ul", "people-list");
-    list.append(...round.participants.map(personCard));
+    list.append(...round.participants.map((person) => personCard(person)));
     people.append(list);
   } else {
     people.append(element("p", "", "Bu oturumda katılım kaydı yok."));
@@ -348,10 +430,12 @@ focusForm.addEventListener("submit", async (event) => {
     roundId: snapshot.round.id,
     name: nameInput.value,
     focus: focusInput.value,
+    ...(room.groups ? { subject: subjectInput.value } : {}),
   }, "focus-feedback", snapshot.ownEntry ? "Odak hedefin güncellendi." : "Odaya katıldın.");
   if (result?.ownEntry) {
     nameInput.value = result.ownEntry.name;
     focusInput.value = result.ownEntry.focus;
+    if (room.groups) subjectInput.value = result.ownEntry.subjectId;
     updateCharacterCount();
   }
 });
@@ -396,8 +480,30 @@ byId("finish-round").addEventListener("click", () => mutate({
   intent: "admin.timer", action: "finish", roundId: snapshot.round.id,
 }, "admin-feedback"));
 
+moderationSelect.addEventListener("change", () => {
+  selectedSession = moderationSelect.value;
+  feedback("moderation-feedback", "");
+  moderationList.hidden = true;
+  byId("moderation-empty").hidden = true;
+  lastModeration = "";
+  readRequest?.abort();
+  readRequest = null;
+  void refresh();
+});
+moderationList.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-entry-id]");
+  if (!button || !snapshot?.moderation?.roundId) return;
+  const hidden = button.dataset.hide === "true";
+  void mutate({
+    intent: "admin.entry",
+    roundId: snapshot.moderation.roundId,
+    entryId: button.dataset.entryId,
+    hidden,
+  }, "moderation-feedback", hidden ? "Katılım gizlendi." : "Katılım yeniden görünür.");
+});
+
 byId("share-room").addEventListener("click", async () => {
-  const link = new URL("/", location.origin).href;
+  const link = new URL(room.path, location.origin).href;
   try {
     await navigator.clipboard.writeText(link);
     toast("Oda bağlantısı kopyalandı.");
@@ -406,10 +512,18 @@ byId("share-room").addEventListener("click", async () => {
   }
 });
 byId("retry").addEventListener("click", refresh);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) clearTimeout(pollTimeout);
-  else void refresh();
-});
+if (!soloView) {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(pollTimeout);
+    else void refresh();
+  });
+}
 
-void refresh();
-setInterval(tick, 250);
+setupPage();
+if (soloView) {
+  const { startPersonalTimer } = await import("./solo.js");
+  startPersonalTimer();
+} else {
+  void refresh();
+  if (!historyView) setInterval(tick, 250);
+}

@@ -4,7 +4,10 @@
   "outputDirectory": "public",
   "rewrites": [
     { "source": "/admin", "destination": "/index.html" },
-    { "source": "/gecmis", "destination": "/index.html" }
+    { "source": "/gecmis", "destination": "/index.html" },
+    { "source": "/yks", "destination": "/index.html" },
+    { "source": "/lgs", "destination": "/index.html" },
+    { "source": "/bireysel", "destination": "/index.html" }
   ],
   "headers": [
     {

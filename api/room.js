@@ -1,4 +1,5 @@
-import { changeRound, presentRoom, RequestError, saveEntry } from "../server/room.js";
+import { resolveRoom } from "../public/assets/study-rooms.js";
+import { changeRound, moderateEntry, presentRoom, RequestError, saveEntry } from "../server/room.js";
 import { requireSameOrigin, securityFor } from "../server/security.js";
 import { productionStore, readRoom, recordLoginFailure, updateRoom } from "../server/store.js";
 
@@ -50,11 +51,14 @@ export function roomHandler(openStore) {
       let admin = Boolean(auth.read("admin"));
       let state;
       const url = new URL(request.url, "http://localhost");
+      const roomKey = url.searchParams.get("room") ?? "ybst";
+      if (!resolveRoom(roomKey)) throw new RequestError(404, "Çalışma odası bulunamadı.");
       const showHistory = url.searchParams.get("history") === "1";
+      const manage = url.searchParams.get("manage");
       const cookies = [];
 
       if (request.method === "GET") {
-        state = await readRoom(openStore());
+        state = await readRoom(openStore(), roomKey);
         if (!participant) {
           const session = auth.issue("participant");
           participant = session.claims;
@@ -66,9 +70,9 @@ export function roomHandler(openStore) {
         switch (body.intent) {
           case "participant.save": {
             if (!participant) throw new RequestError(401, "Katılmak için önce odayı yeniden aç.");
-            const updated = await updateRoom(openStore(), (value, now) => saveEntry(value, body, participant, now));
+            const updated = await updateRoom(openStore(), roomKey, (value, now) => saveEntry(value, body, participant, now, roomKey));
             state = updated.value;
-            const session = auth.issue("participant", { id: participant.id, name: updated.result });
+            const session = auth.issue("participant", { id: participant.id, name: updated.result, room: roomKey });
             participant = session.claims;
             cookies.push(session.cookie);
             break;
@@ -78,7 +82,7 @@ export function roomHandler(openStore) {
               await recordLoginFailure(openStore(), auth.loginBucket());
               throw new RequestError(401, "Yönetici parolası hatalı.");
             }
-            state = await readRoom(openStore());
+            state = await readRoom(openStore(), roomKey);
             admin = true;
             cookies.push(auth.issue("admin").cookie);
             break;
@@ -88,16 +92,19 @@ export function roomHandler(openStore) {
             response.setHeader("Set-Cookie", cookies);
             return reply(response, 200, { admin: false });
           case "admin.timer":
+          case "admin.entry": {
             if (!admin) throw new RequestError(401, "Bu işlem için yönetici girişi gerekli.");
-            state = (await updateRoom(openStore(), (value, now) => changeRound(value, body, now))).value;
+            const change = body.intent === "admin.timer" ? changeRound : moderateEntry;
+            state = (await updateRoom(openStore(), roomKey, (value, now) => change(value, body, now))).value;
             break;
+          }
           default:
             throw new RequestError(400, "Geçersiz oda işlemi.");
         }
       }
 
       if (cookies.length) response.setHeader("Set-Cookie", cookies);
-      return reply(response, 200, presentRoom(state, participant, admin, showHistory, Date.now()));
+      return reply(response, 200, presentRoom(state, participant, admin, showHistory, Date.now(), { roomKey, manage }));
     } catch (error) {
       if (error instanceof RequestError) return reply(response, error.status, { error: error.message });
       console.error("Pomodoro room request failed:", error?.name);

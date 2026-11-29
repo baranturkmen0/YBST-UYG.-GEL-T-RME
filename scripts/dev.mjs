@@ -49,7 +49,7 @@ const store = {
 };
 
 const api = roomHandler(() => store);
-const pages = new Set(["/", "/admin", "/admin/", "/gecmis", "/gecmis/"]);
+const pages = new Set(["/", ...configuration.rewrites.map(({ source }) => source)]);
 const types = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
@@ -64,7 +64,7 @@ createServer(async (request, response) => {
   for (const { key, value } of configuration.headers[0].headers) response.setHeader(key, value);
   if (pathname === "/api/room") return api(request, response);
 
-  const file = pages.has(pathname) ? "/index.html" : pathname;
+  const file = pages.has(pathname.replace(/\/$/, "") || "/") ? "/index.html" : pathname;
   const type = types.get(file.slice(file.lastIndexOf(".")));
   const isAsset = /^\/assets\/[a-z0-9.-]+$/.test(file);
   if (type && (isAsset || file === "/index.html") && ["GET", "HEAD"].includes(request.method)) {

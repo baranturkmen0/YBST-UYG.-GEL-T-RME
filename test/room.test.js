@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { after, before, test } from "node:test";
 import { roomHandler } from "../api/room.js";
-import { changeRound, emptyRoom, presentRoom, saveEntry } from "../server/room.js";
+import { changeRound, emptyRoom, moderateEntry, presentRoom, saveEntry } from "../server/room.js";
 
 const adminPassword = randomBytes(24).toString("base64url");
 process.env.ADMIN_PASSWORD = adminPassword;
@@ -34,10 +34,13 @@ after(() => new Promise((resolve) => server.close(resolve)));
 function client() {
   const cookies = new Map();
   return {
-    async request(body, { fetchOrigin = origin, history = false, cookieOverride } = {}) {
+    async request(body, { fetchOrigin = origin, history = false, cookieOverride, room, manage } = {}) {
       const headers = { Cookie: cookieOverride ?? Array.from(cookies.values()).join("; ") };
       if (body) Object.assign(headers, { Origin: fetchOrigin, "Content-Type": "application/json" });
-      const url = origin + "/api/room" + (history ? "?history=1" : "");
+      const url = new URL("/api/room", origin);
+      if (history) url.searchParams.set("history", "1");
+      if (room) url.searchParams.set("room", room);
+      if (manage) url.searchParams.set("manage", manage);
       const response = await fetch(url, { headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
       for (const cookie of response.headers.getSetCookie()) {
         const value = cookie.split(";")[0];
@@ -147,4 +150,71 @@ test("the API rejects cross-origin actions, forged cookies, and repeated wrong p
   assert.equal((await visitor.request({ intent: "admin.login", password: "wrong" })).response.status, 429);
   assert.equal((await actor.request({ intent: "admin.logout" })).data.admin, false);
   assert.equal((await actor.request()).data.admin, false);
+});
+
+test("exam rooms have independent subjects, identities, timers and archives", async () => {
+  const student = client();
+  const visitor = client();
+  const admin = client();
+  const yks = { room: "yks", manage: "current" };
+  const lgs = { room: "lgs" };
+
+  assert.equal((await student.request(null, { room: "unknown" })).response.status, 404);
+  const first = (await student.request(null, yks)).data;
+  const lgsRound = (await student.request(null, lgs)).data.round;
+  assert.notEqual(first.round.id, lgsRound.id);
+  assert.equal(first.moderation, undefined);
+  const entry = {
+    intent: "participant.save", roundId: first.round.id,
+    name: "Gezgin", focus: "20 problem çözmek", subject: "tyt-matematik",
+  };
+  assert.equal((await student.request({ ...entry, subject: "lgs-matematik" }, yks)).response.status, 400);
+  assert.equal((await student.request({ ...entry, name: "mail@example.com" }, yks)).response.status, 400);
+  assert.equal((await student.request({ ...entry, focus: "0555 123 45 67" }, yks)).response.status, 400);
+  assert.equal((await student.request(entry, yks)).response.status, 200);
+  assert.equal((await student.request(null, lgs)).data.profile, null);
+  assert.deepEqual((await visitor.request(null, lgs)).data.round.participants, []);
+  const waiting = (await visitor.request(null, yks)).data;
+  assert.deepEqual(waiting.round.participants, [{ name: "Gezgin", isYou: false }]);
+  assert.equal(waiting.moderation, undefined);
+
+  const manager = (await admin.request({ intent: "admin.login", password: adminPassword }, yks)).data;
+  const moderation = {
+    intent: "admin.entry", roundId: manager.moderation.roundId,
+    entryId: manager.moderation.entries[0].id, hidden: true,
+  };
+  assert.equal((await student.request(moderation, yks)).response.status, 401);
+  assert.equal((await admin.request(moderation, yks)).response.status, 200);
+  assert.deepEqual((await visitor.request(null, yks)).data.round.participants, []);
+  const hiddenEdit = (await student.request({ ...entry, focus: "Yanlışları gözden geçirmek" }, yks)).data;
+  assert.equal(hiddenEdit.ownEntry.hidden, true);
+
+  const command = (action) => admin.request({ intent: "admin.timer", action, roundId: first.round.id, minutes: 1 }, yks);
+  assert.equal((await command("start")).data.round.status, "running");
+  assert.equal((await visitor.request(null, lgs)).data.round.status, "waiting");
+  assert.equal((await admin.request({ ...moderation, hidden: false }, yks)).response.status, 200);
+  assert.equal((await command("finish")).data.round.status, "finished");
+  assert.equal((await visitor.request(null, yks)).data.round.participants[0].subject, "TYT · Temel Matematik");
+  assert.equal((await command("new")).data.round.status, "waiting");
+  assert.equal((await admin.request(moderation, yks)).response.status, 200);
+  const archive = (await visitor.request(null, { ...yks, history: true })).data.history;
+  assert.equal(archive.length, 1);
+  assert.deepEqual(archive[0].participants, []);
+  assert.deepEqual((await visitor.request(null, { ...lgs, history: true })).data.history, []);
+});
+
+test("original archived entries can be hidden and restored without rewriting identities", () => {
+  const state = emptyRoom();
+  state.history = [{
+    id: "ilk-tur", startedAt: 10, endedAt: 100, durationMinutes: 25,
+    participants: [{ name: "Deniz", focus: "Bir tasarım" }, { name: "Ece", focus: "Kod okumak" }],
+  }];
+  const read = (admin) => presentRoom(state, null, admin, true, 101, { manage: "ilk-tur" });
+  const entryId = read(true).moderation.entries[1].id;
+  const command = { roundId: "ilk-tur", entryId, hidden: true };
+  moderateEntry(state, command);
+  assert.deepEqual(read(false).history[0].participants, [{ name: "Deniz", focus: "Bir tasarım" }]);
+  moderateEntry(state, { ...command, hidden: false });
+  assert.equal(read(false).history[0].participants.length, 2);
+  assert.equal(read(true).moderation.entries[1].id, entryId);
 });

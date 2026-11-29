@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { studyRooms, subjectLabel } from "../public/assets/study-rooms.js";
 
 const DEFAULT_MINUTES = 25;
 const PARTICIPANT_LIMIT = 200;
@@ -23,8 +24,9 @@ function createRound(id) {
   };
 }
 
-export function emptyRoom() {
-  return { round: createRound("ilk-oturum"), history: [] };
+export function emptyRoom(roomKey = "ybst") {
+  const id = roomKey === "ybst" ? "ilk-oturum" : roomKey + "-ilk-oturum";
+  return { round: createRound(id), history: [] };
 }
 
 function statusOf(round, now) {
@@ -40,20 +42,50 @@ function summaryOf(round) {
     startedAt: round.startedAt,
     endedAt: round.finishedAt ?? round.endsAt,
     durationMinutes: round.durationMinutes,
-    participants: round.participants.map(({ name, focus }) => ({ name, focus })),
+    participants: round.participants,
   };
 }
 
-export function presentRoom(state, participant, admin, showHistory, now) {
+function entryDetails(entry, room) {
+  const subject = subjectLabel(room, entry.subject);
+  return { name: entry.name, focus: entry.focus, ...(subject ? { subject } : {}) };
+}
+
+function legacyId(index) {
+  return "eski-kayit-" + index;
+}
+
+function moderationOf(state, target, room) {
+  const { round, history } = state;
+  const selected = target === "current" ? round : history.find(({ id }) => id === target);
+  return {
+    roundId: selected?.id ?? null,
+    archived: history.map(({ id, endedAt }) => ({ id, endedAt })),
+    entries: selected?.participants.map((entry, index) => ({
+      ...entryDetails(entry, room),
+      id: entry.id ?? legacyId(index),
+      hidden: Boolean(entry.hidden),
+    })) ?? [],
+  };
+}
+
+export function presentRoom(state, participant, admin, showHistory, now, { roomKey = "ybst", manage = null } = {}) {
+  const room = studyRooms[roomKey];
   const { round } = state;
   const status = statusOf(round, now);
   const finished = status === "finished";
   const ownEntry = round.participants.find(({ id }) => id === participant?.id);
+  const visible = (entries) => entries.filter(({ hidden }) => !hidden);
+  const archive = finished ? [summaryOf(round), ...state.history] : state.history;
   return {
     serverNow: now,
     admin,
-    profile: participant?.name ? { name: participant.name } : null,
-    ownEntry: ownEntry ? { name: ownEntry.name, focus: ownEntry.focus } : null,
+    profile: participant?.name && (participant.room ?? "ybst") === roomKey ? { name: participant.name } : null,
+    ownEntry: ownEntry ? {
+      ...entryDetails(ownEntry, room),
+      ...(ownEntry.subject ? { subjectId: ownEntry.subject } : {}),
+      ...(ownEntry.hidden ? { hidden: true } : {}),
+    } : null,
     round: {
       id: round.id,
       status,
@@ -62,15 +94,18 @@ export function presentRoom(state, participant, admin, showHistory, now) {
       pausedMs: status === "paused" ? round.pausedMs : null,
       finishedAt: finished ? round.finishedAt ?? round.endsAt : null,
       durationMinutes: round.durationMinutes,
-      participants: round.participants.map(({ id, name, focus }) => ({
-        name,
-        isYou: id === participant?.id,
-        ...(finished ? { focus } : {}),
+      participants: visible(round.participants).map((entry) => ({
+        ...(finished ? entryDetails(entry, room) : { name: entry.name }),
+        isYou: entry.id === participant?.id,
       })),
     },
     ...(showHistory ? {
-      history: finished ? [summaryOf(round), ...state.history].slice(0, HISTORY_LIMIT) : state.history,
+      history: archive.slice(0, HISTORY_LIMIT).map((item) => ({
+        ...item,
+        participants: visible(item.participants).map((entry) => entryDetails(entry, room)),
+      })),
     } : {}),
+    ...(admin && manage ? { moderation: moderationOf(state, manage, room) } : {}),
   };
 }
 
@@ -91,25 +126,55 @@ function cleanText(value, limit, label) {
   return text;
 }
 
-export function saveEntry(state, body, participant, now) {
+function checkContactDetails(value) {
+  const linkOrEmail = /@|https?:\/\/|www\.|\b[\p{L}\d-]+\.(?:com|org|net|edu|gov|tr|io)\b/iu;
+  const phone = /(?:\+?90[\s.-]*)?\b0?[\s(]*[2-5]\d{2}\)?(?:[\s.-]*\d){7}\b/u;
+  if (linkOrEmail.test(value) || phone.test(value)) {
+    throw new RequestError(400, "Takma ad ve hedef alanına telefon, e-posta veya bağlantı yazmadan tekrar dene.");
+  }
+}
+
+export function saveEntry(state, body, participant, now, roomKey = "ybst") {
   const { round } = state;
   checkCurrentRound(round, body.roundId);
   if (statusOf(round, now) === "finished") {
     throw new RequestError(409, "Bu oturum tamamlandı. Yeni oturum açıldığında katılabilirsin.");
   }
 
-  const name = cleanText(body.name, 32, "Görünen adın");
-  const focus = cleanText(body.focus, 160, "Odak hedefin");
+  const room = studyRooms[roomKey];
+  const exam = Boolean(room.groups);
+  const name = cleanText(body.name, 32, exam ? "Takma adın" : "Görünen adın");
+  const focus = exam && typeof body.focus === "string" && !body.focus.trim()
+    ? ""
+    : cleanText(body.focus, 160, "Odak hedefin");
+  const details = { name, focus };
+  if (exam) {
+    if (!subjectLabel(room, body.subject)) throw new RequestError(400, "Bu oda için bir ders seç.");
+    checkContactDetails(name);
+    checkContactDetails(focus);
+    details.subject = body.subject;
+  }
+
   const existing = round.participants.find(({ id }) => id === participant.id);
   if (existing) {
-    Object.assign(existing, { name, focus });
+    Object.assign(existing, details);
   } else {
     if (round.participants.length >= PARTICIPANT_LIMIT) {
       throw new RequestError(409, "Bu oturumun katılımcı sınırına ulaşıldı.");
     }
-    round.participants.push({ id: participant.id, name, focus });
+    round.participants.push({ id: participant.id, ...details });
   }
   return name;
+}
+
+export function moderateEntry(state, body) {
+  if (typeof body.hidden !== "boolean") throw new RequestError(400, "Geçersiz katılım işlemi.");
+  const session = state.round.id === body.roundId
+    ? state.round
+    : state.history.find(({ id }) => id === body.roundId);
+  const entry = session?.participants.find((item, index) => (item.id ?? legacyId(index)) === body.entryId);
+  if (!entry) throw new RequestError(404, "Katılım kaydı bulunamadı.");
+  entry.hidden = body.hidden;
 }
 
 export function changeRound(state, body, now) {

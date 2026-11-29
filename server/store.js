@@ -52,17 +52,20 @@ async function update(store, path, empty, change) {
   throw new RequestError(409, "Oda şu anda yoğun. Lütfen yeniden dene.");
 }
 
-const ROOM_PATH = "ybst-pomodoro/room.json";
 const LOGIN_PATH = "ybst-pomodoro/login.json";
 const ATTEMPT_WINDOW = 10 * 60_000;
 const ATTEMPT_LIMIT = 6;
 
-export async function readRoom(store) {
-  return (await store.read(ROOM_PATH, emptyRoom)).value;
+function roomPath(roomKey) {
+  return roomKey === "ybst" ? "ybst-pomodoro/room.json" : "ybst-pomodoro/" + roomKey + "-room.json";
 }
 
-export function updateRoom(store, change) {
-  return update(store, ROOM_PATH, emptyRoom, change);
+export async function readRoom(store, roomKey) {
+  return (await store.read(roomPath(roomKey), () => emptyRoom(roomKey))).value;
+}
+
+export function updateRoom(store, roomKey, change) {
+  return update(store, roomPath(roomKey), () => emptyRoom(roomKey), change);
 }
 
 export async function recordLoginFailure(store, bucket) {
