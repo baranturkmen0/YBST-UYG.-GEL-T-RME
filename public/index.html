@@ -23,8 +23,28 @@
       </a>
       <nav class="navigation" aria-label="Çalışma alanları">
         <a class="nav-link" data-nav="ybst" href="/" aria-current="page"><span class="icon" aria-hidden="true">groups</span><span>Odak odası</span></a>
-        <a class="nav-link" data-nav="yks" href="/yks"><span class="icon" aria-hidden="true">edit_note</span><span>YKS odası</span></a>
-        <a class="nav-link" data-nav="lgs" href="/lgs"><span class="icon" aria-hidden="true">person</span><span>LGS odası</span></a>
+        <div class="nav-room" data-room-menu="yks">
+          <div class="nav-room-heading">
+            <a class="nav-link" data-nav="yks" href="/yks"><span class="icon" aria-hidden="true">edit_note</span><span>YKS odası</span></a>
+            <button class="nav-room-toggle" type="button" aria-label="YKS alt menüsü" aria-expanded="false" aria-controls="nav-program-yks">
+              <span class="icon" aria-hidden="true">expand_more</span>
+            </button>
+          </div>
+          <div class="nav-submenu" id="nav-program-yks" hidden>
+            <a class="nav-child" data-program-for="yks" aria-label="YKS haftalık program" href="/program?room=yks">Haftalık program</a>
+          </div>
+        </div>
+        <div class="nav-room" data-room-menu="lgs">
+          <div class="nav-room-heading">
+            <a class="nav-link" data-nav="lgs" href="/lgs"><span class="icon" aria-hidden="true">person</span><span>LGS odası</span></a>
+            <button class="nav-room-toggle" type="button" aria-label="LGS alt menüsü" aria-expanded="false" aria-controls="nav-program-lgs">
+              <span class="icon" aria-hidden="true">expand_more</span>
+            </button>
+          </div>
+          <div class="nav-submenu" id="nav-program-lgs" hidden>
+            <a class="nav-child" data-program-for="lgs" aria-label="LGS haftalık program" href="/program?room=lgs">Haftalık program</a>
+          </div>
+        </div>
         <a class="nav-link nav-solo" data-nav="solo" href="/bireysel"><span class="icon" aria-hidden="true">timer</span><span>Bireysel çalışma</span></a>
         <a class="nav-link" data-nav="history" href="/gecmis"><span class="icon" aria-hidden="true">history</span><span>Oturum geçmişi</span></a>
         <a class="nav-link nav-admin" data-nav="admin" href="/admin"><span class="icon" aria-hidden="true">admin_panel_settings</span><span>Yönetim paneli</span></a>

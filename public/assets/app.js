@@ -73,15 +73,47 @@ const headings = {
   planner: { title: room.shortName + " çalışma programı", description: "Derslerini günlere ve saatlere yerleştir." },
 };
 
+function setupNavigation() {
+  const navigation = document.querySelector(".navigation");
+  navigation.querySelector("[aria-current='page']").removeAttribute("aria-current");
+
+  const activeNav = view === "room" || plannerView ? roomKey : view;
+  const current = plannerView
+    ? navigation.querySelector("[data-program-for='" + roomKey + "']")
+    : navigation.querySelector("[data-nav='" + activeNav + "']");
+  current.setAttribute("aria-current", "page");
+
+  for (const group of navigation.querySelectorAll("[data-room-menu]")) {
+    const toggle = group.querySelector(".nav-room-toggle");
+    const submenu = byId(toggle.getAttribute("aria-controls"));
+    const active = group.dataset.roomMenu === activeNav;
+
+    function expand(open) {
+      submenu.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+    }
+
+    group.classList.toggle("is-current", active);
+    expand(active);
+    toggle.addEventListener("click", () => expand(submenu.hidden));
+
+    if (active && view === "room") {
+      group.querySelector(".nav-link").addEventListener("click", (event) => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        expand(true);
+      });
+    }
+  }
+}
+
 function setupPage() {
   document.body.dataset.room = roomKey;
   const { title, description } = headings[view];
   byId("page-title").textContent = title;
   byId("page-description").textContent = description;
   document.title = title + " · Mini Pomodoro";
-  document.querySelector("[aria-current='page']").removeAttribute("aria-current");
-  const activeNav = view === "room" || plannerView ? roomKey : view;
-  document.querySelector("[data-nav='" + activeNav + "']").setAttribute("aria-current", "page");
+  setupNavigation();
   for (const item of document.querySelectorAll("[data-room-link]")) item.href = roomPage(item.dataset.roomLink, roomKey);
   for (const [path, page] of views) {
     const link = document.querySelector("[data-nav='" + page + "']");
