@@ -376,6 +376,21 @@ input:disabled, textarea:disabled { opacity: .62; }
 .icon-button:hover { color: var(--text); background: #213145; }
 .icon-button .icon { font-size: 1.25rem; }
 .duration-controls { display: grid; gap: 10px; margin-bottom: 3px; }
+.manual-duration { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.duration-input { position: relative; }
+.duration-input input { height: 100%; padding-right: 36px; appearance: textfield; }
+.duration-input input::-webkit-inner-spin-button,
+.duration-input input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.duration-input span {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: .875rem;
+  pointer-events: none;
+}
+.duration-help { color: var(--muted); font-size: .8125rem; line-height: 1.4; }
 .duration-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .duration-option {
   border: 1px solid var(--border);

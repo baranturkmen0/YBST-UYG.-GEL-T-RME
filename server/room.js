@@ -177,17 +177,25 @@ export function moderateEntry(state, body) {
   entry.hidden = body.hidden;
 }
 
+function validateMinutes(minutes) {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
+    throw new RequestError(400, "Odak süresi 1 ile 120 dakika arasında olmalı.");
+  }
+  return minutes;
+}
+
 export function changeRound(state, body, now) {
   const { round } = state;
   checkCurrentRound(round, body.roundId);
   const status = statusOf(round, now);
   switch (body.action) {
+    case "duration":
+      if (status !== "waiting") break;
+      round.durationMinutes = validateMinutes(body.minutes);
+      return;
     case "start": {
       if (status !== "waiting") break;
-      const minutes = body.minutes;
-      if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
-        throw new RequestError(400, "Odak süresi 1 ile 120 dakika arasında olmalı.");
-      }
+      const minutes = validateMinutes(body.minutes === undefined ? round.durationMinutes : body.minutes);
       round.durationMinutes = minutes;
       round.startedAt = now;
       round.endsAt = now + minutes * 60_000;

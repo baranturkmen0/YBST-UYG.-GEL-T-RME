@@ -16,6 +16,8 @@ Her ortak oturumda 200 kişilik katılım sınırı vardır. YKS ve LGS odaları
 
 Bireysel sayaç, seçilen süreler ve tamamlanan turlar tarayıcıda saklanır. Sayfa yenilendiğinde sayaç aynı bitiş zamanından devam eder. Yalnızca tamamlanan odak süreleri günlük ilerlemeye eklenir. Günler ve ortak oturum tarihleri Türkiye saatine göre gösterilir. [Bireysel sayaç kodu](public/assets/solo.js)
 
+Yönetim panelinde oda hazırlık durumundayken **Süreyi elle ayarla** alanına 1–120 arasında bir dakika değeri gir. **Süreyi kaydet** düğmesi ortak sayaçta hazırlık süresini günceller. **Oturumu başlat** düğmesi alandaki süreyle geri sayımı başlatır.
+
 ## Bileşenler
 
 - Tarayıcı, seçilen odanın durumunu aynı kaynaktan periyodik olarak alır ve sayacı sunucunun bitiş zamanına göre çizer. [Tarayıcı kodu](public/assets/app.js)

@@ -218,3 +218,29 @@ test("original archived entries can be hidden and restored without rewriting ide
   assert.equal(read(false).history[0].participants.length, 2);
   assert.equal(read(true).moderation.entries[1].id, entryId);
 });
+
+test("an admin can save a custom duration for the shared waiting timer", async () => {
+  const admin = client();
+  const visitor = client();
+  const options = { room: "lgs" };
+  const room = (await visitor.request(null, options)).data.round;
+  const change = {
+    intent: "admin.timer", action: "duration", roundId: room.id, minutes: 37,
+  };
+  assert.equal((await visitor.request(change, options)).response.status, 401);
+  await admin.request({ intent: "admin.login", password: adminPassword }, options);
+  for (const invalid of [0, 37.5, 121, "37"]) {
+    assert.equal((await admin.request({ ...change, minutes: invalid }, options)).response.status, 400);
+  }
+
+  const saved = (await admin.request(change, options)).data.round;
+  assert.equal(saved.status, "waiting");
+  assert.equal(saved.endsAt, null);
+  assert.equal(saved.durationMinutes, 37);
+  assert.equal((await visitor.request(null, options)).data.round.durationMinutes, 37);
+
+  const started = (await admin.request({ intent: "admin.timer", action: "start", roundId: room.id }, options)).data.round;
+  assert.equal(started.status, "running");
+  assert.equal(started.endsAt - started.startedAt, 37 * 60_000);
+  assert.equal((await admin.request({ ...change, minutes: 19 }, options)).response.status, 409);
+});

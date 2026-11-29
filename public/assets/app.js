@@ -21,6 +21,7 @@ const loginForm = byId("login-form");
 const passwordInput = byId("password");
 const timerForm = byId("timer-form");
 const minutesInput = byId("minutes");
+const saveDuration = byId("save-duration");
 const durationOptions = document.querySelectorAll("[data-minutes]");
 const moderationSelect = byId("moderation-select");
 const moderationList = byId("moderation-list");
@@ -229,8 +230,10 @@ function refreshControls() {
   byId("timer-action").disabled = locked;
   byId("finish-round").disabled = locked;
   byId("logout").disabled = pendingWrite;
-  minutesInput.disabled = locked || phase !== "waiting";
-  for (const option of durationOptions) option.disabled = locked;
+  const durationLocked = locked || phase !== "waiting";
+  minutesInput.disabled = durationLocked;
+  saveDuration.disabled = durationLocked;
+  for (const option of durationOptions) option.disabled = durationLocked;
   moderationSelect.disabled = locked;
   for (const button of moderationList.querySelectorAll("button")) button.disabled = locked;
 }
@@ -240,7 +243,8 @@ function updateCharacterCount() {
 }
 
 function updateView(data) {
-  const changedRound = snapshot?.round.id !== data.round.id;
+  const previous = snapshot?.round;
+  const changedRound = previous?.id !== data.round.id;
   snapshot = data;
   receivedAt = performance.now();
   setConnectionError();
@@ -252,7 +256,11 @@ function updateView(data) {
   renderPhase();
   tick();
   if (adminView) {
-    if (changedRound) setMinutes(data.round.durationMinutes);
+    const savedMinutesChanged = previous?.durationMinutes !== data.round.durationMinutes;
+    const showingPreviousValue = minutesInput.valueAsNumber === previous?.durationMinutes;
+    if (changedRound || (savedMinutesChanged && showingPreviousValue)) {
+      setMinutes(data.round.durationMinutes);
+    }
     renderAdmin();
     return;
   }
@@ -457,24 +465,29 @@ byId("logout").addEventListener("click", async () => {
   if (await mutate({ intent: "admin.logout" }, "admin-feedback")) toast("Çıkış yaptın.");
 });
 
-function setMinutes(minutes) {
-  minutesInput.value = minutes;
+function highlightDuration() {
   for (const option of durationOptions) {
-    option.setAttribute("aria-pressed", String(Number(option.dataset.minutes) === Number(minutes)));
+    option.setAttribute("aria-pressed", String(Number(option.dataset.minutes) === minutesInput.valueAsNumber));
   }
 }
 
+function setMinutes(minutes) {
+  minutesInput.value = minutes;
+  highlightDuration();
+}
+
 for (const option of durationOptions) option.addEventListener("click", () => setMinutes(option.dataset.minutes));
-minutesInput.addEventListener("input", () => setMinutes(minutesInput.value));
+minutesInput.addEventListener("input", highlightDuration);
 timerForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const { status, id } = snapshot.round;
+  const saving = event.submitter === saveDuration;
   return mutate({
     intent: "admin.timer",
-    action: adminActions[status].action,
+    action: saving ? "duration" : adminActions[status].action,
     roundId: id,
-    minutes: Number(minutesInput.value),
-  }, "admin-feedback");
+    ...(status === "waiting" ? { minutes: minutesInput.valueAsNumber } : {}),
+  }, "admin-feedback", saving ? "Süre kaydedildi." : "");
 });
 byId("finish-round").addEventListener("click", () => mutate({
   intent: "admin.timer", action: "finish", roundId: snapshot.round.id,

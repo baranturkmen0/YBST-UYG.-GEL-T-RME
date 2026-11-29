@@ -134,13 +134,20 @@
             </form>
             <form id="timer-form" method="post" class="stack-form" hidden>
               <div class="duration-controls" id="duration-controls">
-                <label for="minutes">Odak süresi (dakika)</label>
-                <div class="duration-pills" aria-label="Hazır süreler">
+                <div class="duration-pills" role="group" aria-label="Hazır süreler">
                   <button class="duration-option" data-minutes="15" aria-pressed="false" type="button">15 dk</button>
                   <button class="duration-option" data-minutes="25" aria-pressed="true" type="button">25 dk</button>
                   <button class="duration-option" data-minutes="45" aria-pressed="false" type="button">45 dk</button>
                 </div>
-                <input id="minutes" type="number" min="1" max="120" value="25" inputmode="numeric" required>
+                <label for="minutes">Süreyi elle ayarla</label>
+                <div class="manual-duration">
+                  <div class="duration-input">
+                    <input id="minutes" type="number" min="1" max="120" step="1" value="25" inputmode="numeric" aria-describedby="duration-help" required>
+                    <span aria-hidden="true">dk</span>
+                  </div>
+                  <button class="button button-quiet" id="save-duration" type="submit">Süreyi kaydet</button>
+                </div>
+                <p class="duration-help" id="duration-help">1–120 dakika arasında bir süre gir.</p>
               </div>
               <button class="button button-primary full-width" id="timer-action" type="submit"><span class="icon" aria-hidden="true">play_arrow</span><span>Başlat</span></button>
               <button class="button button-outline full-width" id="finish-round" type="button" hidden><span class="icon" aria-hidden="true">stop</span>Oturumu bitir</button>
