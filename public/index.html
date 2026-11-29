@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0b1019">
+    <meta name="description" content="YBST topluluğunun ortak odak odası. Hedefini yaz, aynı sayaçla çalış, oturum sonunda odak konularını keşfet.">
+    <title>Mini Pomodoro · YBST</title>
+    <link rel="icon" href="/assets/pomodoro.png" type="image/png">
+    <link rel="stylesheet" href="/assets/app.css">
+    <script type="module" src="/assets/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">İçeriğe geç</a>
+
+    <aside class="sidebar" aria-label="Site menüsü">
+      <a class="brand" href="/">
+        <span class="brand-mark"><span class="icon" aria-hidden="true">timer</span></span>
+        <span class="brand-text">
+          <strong>Mini Pomodoro</strong>
+          <span>YBST Topluluğu</span>
+        </span>
+      </a>
+      <nav class="navigation" aria-label="Oda">
+        <a class="nav-link" data-nav="room" href="/" aria-current="page"><span class="icon" aria-hidden="true">bolt</span><span>Odak odası</span></a>
+        <a class="nav-link" data-nav="history" href="/gecmis"><span class="icon" aria-hidden="true">history</span><span>Oturum geçmişi</span></a>
+        <a class="nav-link nav-admin" data-nav="admin" href="/admin"><span class="icon" aria-hidden="true">admin_panel_settings</span><span>Yönetim paneli</span></a>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="team-mark" aria-hidden="true">Y</span>
+        <span>Uygulama ve Platform<br>Geliştirme</span>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="content">
+        <header class="page-heading">
+          <div>
+            <h1 id="page-title">Odak odası</h1>
+            <p id="page-description">Hedefini yaz, YBST ile aynı anda odaklan.</p>
+          </div>
+          <div class="heading-actions">
+            <button class="button button-quiet" id="share-room" type="button">
+              <span class="icon" aria-hidden="true">link</span><span>Odayı paylaş</span>
+            </button>
+            <button class="button button-quiet" id="logout" type="button" hidden>
+              <span class="icon" aria-hidden="true">logout</span><span>Çıkış yap</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="notice error-notice" id="connection-error" hidden>
+          <span class="icon" aria-hidden="true">info</span>
+          <span id="connection-message"></span>
+          <button class="plain-button" id="retry" type="button">Yenile</button>
+        </div>
+
+        <div class="room-grid" id="room-grid">
+          <section class="panel timer-panel" aria-labelledby="timer-heading">
+            <div class="panel-heading timer-heading">
+              <div class="timer-title">
+                <span class="icon" aria-hidden="true">timer</span>
+                <h2 id="timer-heading">Ortak sayaç</h2>
+              </div>
+              <span class="status-pill" id="session-status" role="status"><span class="status-dot" aria-hidden="true"></span><span id="status-label">Bağlanıyor</span></span>
+            </div>
+            <div class="dial-area">
+              <div class="dial" id="dial" data-status="waiting">
+                <div class="dial-inner">
+                  <span class="dial-caption" id="dial-caption">ODAK SÜRESİ</span>
+                  <span class="timer-value" id="timer-value" role="timer" aria-live="off">25:00</span>
+                  <span class="dial-note" id="dial-note">Oda yükleniyor</span>
+                </div>
+              </div>
+            </div>
+            <div class="timer-footer">
+              <span><span class="icon" aria-hidden="true">schedule</span><span id="duration-label">25 dk odak</span></span>
+              <span><span class="icon" aria-hidden="true">groups</span><span id="timer-people">0 katılımcı</span></span>
+            </div>
+          </section>
+
+          <section class="panel focus-panel" id="focus-panel" aria-labelledby="focus-heading">
+            <div class="feature-icon"><span class="icon" aria-hidden="true">edit_note</span></div>
+            <h2 id="focus-heading">Odak hedefin</h2>
+            <p class="panel-description" id="focus-description">Bu oturumda ne üzerinde çalışacaksın? Hedefin, oturum sonunda herkesle paylaşılır.</p>
+
+            <form id="focus-form" method="post" class="stack-form">
+              <label for="name">Görünen adın</label>
+              <input id="name" name="name" type="text" autocomplete="nickname" maxlength="32" placeholder="Örn. Deniz" required disabled>
+              <label for="focus">Bu oturumdaki hedefin</label>
+              <div class="textarea-wrap">
+                <textarea id="focus" name="focus" rows="3" maxlength="160" placeholder="Örn. Kulüp sitesinin ana sayfasını tasarlamak" aria-describedby="focus-description" required disabled></textarea>
+                <span class="character-count" id="character-count" aria-hidden="true">0 / 160</span>
+              </div>
+              <button class="button button-primary full-width" id="save-focus" type="submit" disabled><span class="icon" id="save-icon" aria-hidden="true">add</span><span id="save-label">Odaya katıl</span></button>
+              <p class="form-feedback" id="focus-feedback" role="status" hidden></p>
+            </form>
+
+            <div class="finished-note" id="finished-note" hidden>
+              <span class="feature-icon"><span class="icon" aria-hidden="true">check</span></span>
+              <p>Bu oturumun odak konuları aşağıda.</p>
+              <a class="button button-quiet" href="/gecmis"><span class="icon" aria-hidden="true">history</span>Oturum geçmişi</a>
+            </div>
+          </section>
+
+          <section class="panel admin-panel" id="admin-panel" aria-labelledby="admin-heading" hidden>
+            <div class="feature-icon"><span class="icon" aria-hidden="true">admin_panel_settings</span></div>
+            <h2 id="admin-heading">Yönetici girişi</h2>
+            <p class="panel-description" id="admin-description">Oturumu başlatmak ve sayacı yönetmek için giriş yap.</p>
+            <p class="form-feedback" id="admin-loading">Yetki kontrol ediliyor…</p>
+            <form id="login-form" method="post" class="stack-form" hidden>
+              <label for="password">Yönetici parolası</label>
+              <div class="password-wrap">
+                <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+                <button class="icon-button" id="toggle-password" aria-label="Parolayı göster" type="button"><span class="icon" aria-hidden="true">visibility</span></button>
+              </div>
+              <button class="button button-primary full-width" id="login-button" type="submit"><span class="icon" aria-hidden="true">lock</span>Giriş yap</button>
+            </form>
+            <form id="timer-form" method="post" class="stack-form" hidden>
+              <div class="duration-controls" id="duration-controls">
+                <label for="minutes">Odak süresi (dakika)</label>
+                <div class="duration-pills" aria-label="Hazır süreler">
+                  <button class="duration-option" data-minutes="15" aria-pressed="false" type="button">15 dk</button>
+                  <button class="duration-option" data-minutes="25" aria-pressed="true" type="button">25 dk</button>
+                  <button class="duration-option" data-minutes="45" aria-pressed="false" type="button">45 dk</button>
+                </div>
+                <input id="minutes" type="number" min="1" max="120" value="25" inputmode="numeric" required>
+              </div>
+              <button class="button button-primary full-width" id="timer-action" type="submit"><span class="icon" aria-hidden="true">play_arrow</span><span>Başlat</span></button>
+              <button class="button button-outline full-width" id="finish-round" type="button" hidden><span class="icon" aria-hidden="true">stop</span>Oturumu bitir</button>
+            </form>
+            <p class="form-feedback" id="admin-feedback" role="status" hidden></p>
+          </section>
+        </div>
+
+        <section class="panel people-panel" id="people-panel" aria-labelledby="people-heading">
+          <div class="panel-heading">
+            <div class="people-title">
+              <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">groups</span></span>
+              <div>
+                <h2 id="people-heading">Katılımcılar</h2>
+                <p id="people-description">Bu oturumda seninle birlikte odaklananlar.</p>
+              </div>
+            </div>
+            <span class="count-badge" id="people-count">0 kişi</span>
+          </div>
+          <div class="empty-state" id="people-empty">
+            <span class="icon" aria-hidden="true">groups</span>
+            <div><strong id="people-empty-title">Oda yükleniyor</strong><p id="people-empty-copy">Bağlantı kuruluyor.</p></div>
+          </div>
+          <ul class="people-list" id="people-list" hidden></ul>
+        </section>
+
+        <section class="panel history-panel" id="history-panel" aria-labelledby="history-heading" hidden>
+          <div class="panel-heading">
+            <div class="people-title">
+              <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">history</span></span>
+              <h2 id="history-heading">Tamamlanan oturumlar</h2>
+            </div>
+            <span class="count-badge" id="history-count">0 oturum</span>
+          </div>
+          <div class="empty-state" id="history-empty">
+            <span class="icon" aria-hidden="true">history</span>
+            <div><strong id="history-empty-title">Geçmiş yükleniyor</strong><p id="history-empty-copy">Bağlantı kuruluyor.</p></div>
+          </div>
+          <div class="history-list" id="history-list"></div>
+        </section>
+      </div>
+    </main>
+    <div class="toast" id="toast" role="status" hidden><span class="icon" aria-hidden="true">check</span><span id="toast-message"></span></div>
+    <noscript><div class="noscript">Ortak sayacı kullanmak için JavaScript’i etkinleştir.</div></noscript>
+  </body>
+</html>
