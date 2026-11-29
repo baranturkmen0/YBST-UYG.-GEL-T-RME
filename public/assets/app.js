@@ -1,19 +1,25 @@
 import { resolveRoom, roomPage, studyRooms } from "./study-rooms.js";
 import { paintPhase, paintTime } from "./timer-display.js";
 import { createChat } from "./chat.js";
+import { fillSubjectOptions } from "./subject-options.js";
+import { durationLabel } from "./study-data.js";
+import { watchRoomActivity } from "./room-activity.js";
 import { forgetRoomClock, navigateInPlatform, ownRoomClock, watchSharedTimers } from "./shared-timer.js";
 
 const byId = (id) => document.getElementById(id);
 const pathname = location.pathname.replace(/\/+$/, "") || "/";
-const views = new Map([["/admin", "admin"], ["/gecmis", "history"], ["/bireysel", "solo"]]);
+const views = new Map([["/admin", "admin"], ["/gecmis", "history"], ["/bireysel", "solo"], ["/program", "planner"]]);
 const view = views.get(pathname) ?? "room";
 const adminView = view === "admin";
 const historyView = view === "history";
 const soloView = view === "solo";
+const plannerView = view === "planner";
 const chatView = view === "room" || adminView;
 const requestedRoom = new URLSearchParams(location.search).get("room");
 const routeRoom = Object.keys(studyRooms).find((key) => studyRooms[key].path === pathname);
-const roomKey = routeRoom ?? (resolveRoom(requestedRoom) ? requestedRoom : "ybst");
+const roomKey = plannerView
+  ? (resolveRoom(requestedRoom)?.groups ? requestedRoom : "yks")
+  : routeRoom ?? (resolveRoom(requestedRoom) ? requestedRoom : "ybst");
 const room = studyRooms[roomKey];
 const roomTitle = room.shortName + " odası";
 const focusForm = byId("focus-form");
@@ -25,6 +31,8 @@ const passwordInput = byId("password");
 const timerForm = byId("timer-form");
 const minutesInput = byId("minutes");
 const saveDuration = byId("save-duration");
+const targetForm = byId("target-form");
+const targetInput = byId("target-minutes");
 const durationOptions = document.querySelectorAll("[data-minutes]");
 const moderationSelect = byId("moderation-select");
 const moderationList = byId("moderation-list");
@@ -55,12 +63,14 @@ let lastHistory = "";
 let lastModeration = "";
 let selectedSession = "current";
 const chatPanel = chatView ? createChat(mutate) : null;
+const roomActivity = view === "room" ? watchRoomActivity(roomKey) : null;
 
 const headings = {
   room: { title: room.title, description: room.description },
   admin: { title: "Yönetim paneli", description: roomTitle + " için sayacı ve katılım kayıtlarını yönet." },
   history: { title: "Oturum geçmişi", description: roomTitle + " için tamamlanan oturumları incele." },
   solo: { title: "Bireysel çalışma", description: "Kendi sayacını başlat, odaklan ve molanı planla." },
+  planner: { title: room.shortName + " çalışma programı", description: "Derslerini günlere ve saatlere yerleştir." },
 };
 
 function setupPage() {
@@ -70,25 +80,30 @@ function setupPage() {
   byId("page-description").textContent = description;
   document.title = title + " · Mini Pomodoro";
   document.querySelector("[aria-current='page']").removeAttribute("aria-current");
-  const activeNav = view === "room" ? roomKey : view;
+  const activeNav = view === "room" || plannerView ? roomKey : view;
   document.querySelector("[data-nav='" + activeNav + "']").setAttribute("aria-current", "page");
   for (const item of document.querySelectorAll("[data-room-link]")) item.href = roomPage(item.dataset.roomLink, roomKey);
-  for (const [path, page] of views) document.querySelector("[data-nav='" + page + "']").href = roomPage(path, roomKey);
-  byId("room-grid").hidden = historyView;
+  for (const [path, page] of views) {
+    const link = document.querySelector("[data-nav='" + page + "']");
+    if (link) link.href = roomPage(path, roomKey);
+  }
+  byId("room-grid").hidden = historyView || plannerView;
   byId("focus-panel").hidden = view !== "room";
   byId("admin-panel").hidden = !adminView;
   byId("people-panel").hidden = view !== "room";
   byId("history-panel").hidden = !historyView;
   byId("solo-panel").hidden = !soloView;
   byId("solo-progress").hidden = !soloView;
-  byId("share-room").hidden = soloView;
+  byId("share-room").hidden = soloView || plannerView;
+  byId("room-study").hidden = view !== "room" || !room.groups;
+  byId("planner-panel").hidden = !plannerView;
   byId("chat-room").textContent = room.shortName;
   chatPanel?.render(null, view === "room", true);
 
-  if (adminView || historyView) {
+  if (adminView || historyView || plannerView) {
     const select = byId("room-select");
     for (const [key, config] of Object.entries(studyRooms)) {
-      select.add(new Option(config.shortName + " odası", key));
+      if (!plannerView || config.groups) select.add(new Option(config.shortName + " odası", key));
     }
     select.value = roomKey;
     select.addEventListener("change", () => navigateInPlatform(roomPage(pathname, select.value)));
@@ -104,15 +119,7 @@ function setupPage() {
     byId("focus-description").textContent = "Dersin ve hedefin oturum sonunda oda ziyaretçilerine görünür.";
     byId("subject-field").hidden = false;
     subjectInput.required = true;
-    const placeholder = new Option("Ders seç", "", true, true);
-    placeholder.disabled = true;
-    subjectInput.add(placeholder);
-    for (const group of room.groups) {
-      const optionGroup = element("optgroup");
-      optionGroup.label = group.label;
-      for (const [id, label] of group.subjects) optionGroup.append(new Option(label, id));
-      subjectInput.append(optionGroup);
-    }
+    fillSubjectOptions(subjectInput, room);
   }
 }
 
@@ -145,6 +152,7 @@ function toast(message) {
 
 function setConnectionError(message = "") {
   offline = Boolean(message);
+  if (offline) roomActivity?.disconnect();
   byId("connection-error").hidden = !offline;
   byId("connection-message").textContent = message;
   refreshControls();
@@ -217,7 +225,7 @@ async function mutate(body, feedbackId, success = "") {
     return data;
   } catch (error) {
     feedback(feedbackId, error.message, true);
-    if (error.status === 401 && ["admin.timer", "admin.entry", "admin.chat"].includes(body.intent)) {
+    if (error.status === 401 && ["admin.timer", "admin.entry", "admin.membership", "admin.chat"].includes(body.intent)) {
       snapshot.admin = false;
       renderAdmin();
       chatPanel?.render(null, false, true);
@@ -243,6 +251,8 @@ function refreshControls() {
   const durationLocked = locked || phase !== "waiting";
   minutesInput.disabled = durationLocked;
   saveDuration.disabled = durationLocked;
+  targetInput.disabled = durationLocked;
+  byId("save-target").disabled = durationLocked;
   for (const option of durationOptions) option.disabled = durationLocked;
   moderationSelect.disabled = locked;
   for (const button of moderationList.querySelectorAll("button")) button.disabled = locked;
@@ -259,7 +269,14 @@ function updateView(data) {
   snapshot = data;
   receivedAt = performance.now();
   setConnectionError();
-  chatPanel?.render(data.chat, view === "room" || data.admin, pendingWrite);
+  roomActivity?.update(data);
+  const removed = view === "room" && Boolean(data.ownEntry?.removed);
+  byId("removed-notice").hidden = !removed;
+  if (view === "room") {
+    byId("room-grid").hidden = removed;
+    byId("people-panel").hidden = removed;
+  }
+  chatPanel?.render(data.chat, !removed && (view === "room" || data.admin), pendingWrite);
   if (historyView) {
     renderHistory(data.history);
     return;
@@ -272,6 +289,11 @@ function updateView(data) {
     const showingPreviousValue = minutesInput.valueAsNumber === previous?.durationMinutes;
     if (changedRound || (savedMinutesChanged && showingPreviousValue)) {
       setMinutes(data.round.durationMinutes);
+    }
+    const previousTarget = previous?.targetMinutes ?? 0;
+    const currentTarget = data.round.targetMinutes ?? 0;
+    if (changedRound || (currentTarget !== previousTarget && targetInput.valueAsNumber === previousTarget)) {
+      targetInput.value = currentTarget;
     }
     renderAdmin();
     return;
@@ -340,6 +362,12 @@ function renderRoom() {
   byId("save-icon").textContent = snapshot.ownEntry ? "check" : "add";
   byId("save-label").textContent = snapshot.ownEntry ? "Hedefi güncelle" : "Odaya katıl";
   byId("entry-visibility").hidden = !snapshot.ownEntry?.hidden;
+  const target = snapshot.round.targetMinutes;
+  const personalTime = snapshot.ownEntry?.attendedMs;
+  const statusNode = byId("room-target-status");
+  statusNode.hidden = !target;
+  statusNode.textContent = (personalTime == null ? "" : durationLabel(personalTime) + " odak · ") +
+    "Hedef " + target + " dk";
 
   const signature = JSON.stringify([finished, participants]);
   if (signature === lastPeople) return;
@@ -369,6 +397,8 @@ function renderAdmin() {
   byId("logout").hidden = !admin;
   loginForm.hidden = admin;
   timerForm.hidden = !admin;
+  targetForm.hidden = !admin || round.status !== "waiting";
+  targetInput.max = round.durationMinutes;
   byId("duration-controls").hidden = round.status !== "waiting";
   byId("finish-round").hidden = !["running", "paused"].includes(round.status);
   const primary = byId("timer-action");
@@ -396,6 +426,10 @@ function renderModeration(data) {
   const options = data.archived.map(({ id, endedAt }) => new Option(dateFormat.format(endedAt), id));
   moderationSelect.replaceChildren(new Option("Bu oturum", "current"), ...options);
   moderationSelect.value = selectedSession;
+  const target = byId("moderation-target");
+  target.hidden = !data.targetMinutes;
+  target.textContent = "Bu oturumun hedef süresi " + data.targetMinutes + " dakika.";
+  const focused = document.activeElement?.dataset;
   const entries = data.entries.map((person) => {
     const item = element("li", "moderation-entry");
     const action = element("button", "button button-quiet", person.hidden ? "Göster" : "Gizle");
@@ -404,10 +438,31 @@ function renderModeration(data) {
     action.dataset.hide = String(!person.hidden);
     action.setAttribute("aria-label", person.name + (person.hidden ? " kaydını göster" : " kaydını gizle"));
     action.disabled = pendingWrite || offline;
-    item.append(personCard(person, "div"), action);
+    const participant = personCard(person, "div");
+    if (data.targetMinutes) {
+      const time = person.attendedMs == null ? "Ölçüm bekleniyor" : durationLabel(person.attendedMs) + " odak";
+      participant.querySelector(".person-details").append(element("p", "person-focus", time + (person.removed ? " · Çıkarıldı" : "")));
+    }
+    const actions = element("div", "moderation-actions");
+    actions.append(action);
+    if (person.canRemove || person.removed) {
+      const membership = element("button", "button button-outline", person.removed ? "Geri al" : "Odadan çıkar");
+      membership.type = "button";
+      membership.dataset.entryId = person.id;
+      membership.dataset.remove = String(!person.removed);
+      membership.setAttribute("aria-label", person.name + (person.removed ? " kişisinin katılımını geri al" : " kişisini odadan çıkar"));
+      membership.disabled = pendingWrite || offline;
+      actions.append(membership);
+    }
+    item.append(participant, actions);
     return item;
   });
   moderationList.replaceChildren(...entries);
+  if (focused?.entryId) {
+    const replacement = Array.from(moderationList.querySelectorAll("button")).find(({ dataset }) =>
+      dataset.entryId === focused.entryId && dataset.remove === focused.remove);
+    replacement?.focus({ preventScroll: true });
+  }
   moderationList.hidden = entries.length === 0;
   byId("moderation-empty").hidden = entries.length > 0;
 }
@@ -512,6 +567,12 @@ timerForm.addEventListener("submit", async (event) => {
   if (controller && result?.round.status === "running") ownRoomClock(roomKey, id, controller);
   if (result && action === "pause") forgetRoomClock(roomKey);
 });
+targetForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void mutate({
+    intent: "admin.timer", action: "target", roundId: snapshot.round.id, minutes: targetInput.valueAsNumber,
+  }, "target-feedback", "Hedef süre kaydedildi.");
+});
 byId("finish-round").addEventListener("click", async () => {
   const result = await mutate({
     intent: "admin.timer", action: "finish", roundId: snapshot.round.id,
@@ -532,13 +593,16 @@ moderationSelect.addEventListener("change", () => {
 moderationList.addEventListener("click", (event) => {
   const button = event.target.closest("button[data-entry-id]");
   if (!button || !snapshot?.moderation?.roundId) return;
+  const entry = { roundId: snapshot.moderation.roundId, entryId: button.dataset.entryId };
+  if (button.dataset.remove !== undefined) {
+    const removed = button.dataset.remove === "true";
+    void mutate({ intent: "admin.membership", ...entry, removed }, "moderation-feedback",
+      removed ? "Katılımcı bu oturumdan çıkarıldı." : "Katılım geri alındı.");
+    return;
+  }
   const hidden = button.dataset.hide === "true";
-  void mutate({
-    intent: "admin.entry",
-    roundId: snapshot.moderation.roundId,
-    entryId: button.dataset.entryId,
-    hidden,
-  }, "moderation-feedback", hidden ? "Katılım gizlendi." : "Katılım yeniden görünür.");
+  void mutate({ intent: "admin.entry", ...entry, hidden }, "moderation-feedback",
+    hidden ? "Katılım gizlendi." : "Katılım yeniden görünür.");
 });
 
 byId("share-room").addEventListener("click", async () => {
@@ -551,7 +615,8 @@ byId("share-room").addEventListener("click", async () => {
   }
 });
 byId("retry").addEventListener("click", refresh);
-if (!soloView) {
+const readsRoom = !soloView && !plannerView;
+if (readsRoom) {
   window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clearTimeout(pollTimeout);
@@ -561,12 +626,19 @@ if (!soloView) {
 
 setupPage();
 watchSharedTimers(() => {
-  if (!soloView && !document.hidden) void refresh();
+  if (readsRoom && !document.hidden) void refresh();
 });
 if (soloView) {
   const { startPersonalTimer } = await import("./solo.js");
-  startPersonalTimer();
+  startPersonalTimer(roomKey, room);
+} else if (plannerView) {
+  const { mountPlanner } = await import("./planner.js");
+  mountPlanner(roomKey, room);
 } else {
+  if (historyView) {
+    const { mountAnalytics } = await import("./analytics.js");
+    mountAnalytics(roomKey, room);
+  }
   void refresh();
   if (!historyView) setInterval(tick, 250);
 }

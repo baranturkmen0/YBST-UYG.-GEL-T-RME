@@ -4,7 +4,7 @@ import { resolveRoom, studyRooms } from "./study-rooms.js";
 const storageKey = "ybst-shared-timers-v1";
 const platformPaths = new Set([
   ...Object.values(studyRooms).map(({ path }) => path),
-  "/admin", "/gecmis", "/bireysel",
+  "/admin", "/gecmis", "/bireysel", "/program",
 ]);
 const clocks = new Map();
 const requests = new Set();

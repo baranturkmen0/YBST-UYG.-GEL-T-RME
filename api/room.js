@@ -1,6 +1,6 @@
 import { resolveRoom } from "../public/assets/study-rooms.js";
 import { moderateChatMessage, postChatMessage, presentChat } from "../server/chat.js";
-import { changeRound, moderateEntry, presentRoom, RequestError, saveEntry } from "../server/room.js";
+import { changeMembership, changeRound, moderateEntry, presentRoom, recordPresence, RequestError, saveEntry } from "../server/room.js";
 import { requireSameOrigin, securityFor } from "../server/security.js";
 import { productionStore, readRoom, recordLoginFailure, updateRoom } from "../server/store.js";
 
@@ -79,6 +79,10 @@ export function roomHandler(openStore) {
             cookies.push(session.cookie);
             break;
           }
+          case "participant.attend":
+            if (!participant) throw new RequestError(401, "Odayı yeniden açıp tekrar dene.");
+            state = (await updateRoom(openStore(), roomKey, (value, now) => recordPresence(value, body, participant, now))).value;
+            break;
           case "admin.login": {
             if (!auth.acceptsPassword(body.password)) {
               await recordLoginFailure(openStore(), auth.loginBucket());
@@ -106,9 +110,13 @@ export function roomHandler(openStore) {
           }
           case "admin.timer":
           case "admin.entry":
+          case "admin.membership":
           case "admin.chat": {
             if (!admin) throw new RequestError(401, "Bu işlem için yönetici girişi gerekli.");
-            const actions = { "admin.timer": changeRound, "admin.entry": moderateEntry, "admin.chat": moderateChatMessage };
+            const actions = {
+              "admin.timer": changeRound, "admin.entry": moderateEntry,
+              "admin.membership": changeMembership, "admin.chat": moderateChatMessage,
+            };
             const change = actions[body.intent];
             state = (await updateRoom(openStore(), roomKey, (value, now) => change(value, body, now))).value;
             break;
@@ -120,7 +128,9 @@ export function roomHandler(openStore) {
 
       if (cookies.length) response.setHeader("Set-Cookie", cookies);
       const payload = presentRoom(state, participant, admin, showHistory, Date.now(), { roomKey, manage });
-      if (showChat) payload.chat = presentChat(state, participant, admin, roomKey, Boolean(admin && manage));
+      if (showChat && (!payload.ownEntry?.removed || admin)) {
+        payload.chat = presentChat(state, participant, admin, roomKey, Boolean(admin && manage));
+      }
       return reply(response, 200, payload);
     } catch (error) {
       if (error instanceof RequestError) return reply(response, error.status, { error: error.message });

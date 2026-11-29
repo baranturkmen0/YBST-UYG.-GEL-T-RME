@@ -7,7 +7,8 @@
     { "source": "/gecmis", "destination": "/index.html" },
     { "source": "/yks", "destination": "/index.html" },
     { "source": "/lgs", "destination": "/index.html" },
-    { "source": "/bireysel", "destination": "/index.html" }
+    { "source": "/bireysel", "destination": "/index.html" },
+    { "source": "/program", "destination": "/index.html" }
   ],
   "headers": [
     {

@@ -4,7 +4,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { after, before, test } from "node:test";
 import { roomHandler } from "../api/room.js";
-import { changeRound, emptyRoom, moderateEntry, presentRoom, saveEntry } from "../server/room.js";
+import { dateStart, durationLabel, HOUR, studyPeriod, summarizeStudy } from "../public/assets/study-data.js";
+import { changeMembership, changeRound, emptyRoom, moderateEntry, presentRoom, recordPresence, saveEntry } from "../server/room.js";
 
 const adminPassword = randomBytes(24).toString("base64url");
 process.env.ADMIN_PASSWORD = adminPassword;
@@ -303,4 +304,96 @@ test("only a current shared clock controller can pause it on leaving the foregro
   assert.equal(running.status, "running");
   assert.equal(running.endsAt, 71_000);
   assert.equal(running.pausedInBackground, undefined);
+});
+
+test("study totals split at the Istanbul day boundary and support all four periods", () => {
+  const midnight = dateStart("2026-11-30");
+  const lessons = [
+    { room: "yks", subject: "tyt-matematik", mode: "focus", from: midnight - 15 * 60_000, to: midnight + 15 * 60_000 },
+    { room: "yks", subject: "tyt-matematik", mode: "break", from: midnight + 15 * 60_000, to: midnight + 20 * 60_000 },
+    { room: "lgs", subject: "lgs-fen", mode: "focus", from: midnight, to: midnight + HOUR },
+  ];
+  const today = studyPeriod("day", midnight);
+  const week = studyPeriod("week", midnight);
+  assert.equal(today.buckets.length, 24);
+  assert.equal(week.start, midnight);
+  assert.equal(studyPeriod("month", midnight).buckets.length, 30);
+  assert.equal(studyPeriod("year", midnight).buckets.length, 12);
+  const day = summarizeStudy(today, lessons, "yks", "tyt-matematik");
+  assert.deepEqual(day.totals, { focus: 900_000, break: 300_000 });
+  assert.equal(day.buckets[0].focus, 900_000);
+  assert.equal(day.subjects[0].break, 300_000);
+  assert.equal(summarizeStudy(week, lessons, "yks").totals.focus, 900_000);
+  assert.equal(summarizeStudy(studyPeriod("year", midnight), lessons, "yks").totals.focus, 1_800_000);
+  assert.equal(durationLabel(900_000 + 300_000), "20 dk");
+});
+
+test("target removal uses measured active time and excludes shared pauses", () => {
+  const state = emptyRoom();
+  const roundId = state.round.id;
+  const first = { id: "a" };
+  const second = { id: "b" };
+  const token = randomUUID();
+  const other = randomUUID();
+  const msg = (name) => ({ roundId, name, focus: "Çalışma" });
+  let sequence = 0;
+  const attendance = (key, present) => ({ roundId, token: key, present, sequence: ++sequence });
+  const command = (action, minutes) => ({ action, roundId, minutes });
+  saveEntry(state, msg("Deniz"), first, 1_000);
+  assert.throws(() => changeRound(state, command("target", 26), 1_000), { status: 400 });
+  changeRound(state, command("target", 1), 1_000);
+  saveEntry(state, msg("Ece"), second, 1_500);
+  recordPresence(state, attendance(token, true), first, 2_000);
+  changeRound(state, command("start", 5), 2_000);
+  recordPresence(state, attendance(token, true), first, 27_000);
+  const lateReport = attendance(other, true);
+  recordPresence(state, lateReport, second, 29_000);
+  changeRound(state, command("pause"), 32_000);
+  recordPresence(state, attendance(token, false), first, 32_000);
+  recordPresence(state, attendance(other, false), second, 32_000);
+  changeRound(state, command("resume"), 52_000);
+  recordPresence(state, lateReport, second, 52_000);
+  recordPresence(state, attendance(token, true), first, 52_000);
+  recordPresence(state, attendance(token, true), first, 77_000);
+  const stats = presentRoom(state, first, true, false, 82_000, { manage: "current" });
+  assert.equal(stats.ownEntry.attendedMs, 60_000);
+  assert.equal(stats.moderation.entries[0].canRemove, false);
+  assert.equal(stats.moderation.entries[1].attendedMs, 3_000);
+  assert.equal(stats.moderation.entries[1].canRemove, true);
+  assert.throws(() => changeMembership(state, { roundId, entryId: first.id, removed: true }, 82_000), { status: 409 });
+  changeMembership(state, { roundId, entryId: second.id, removed: true }, 82_000);
+  assert.throws(() => saveEntry(state, msg("Ece"), second, 83_000), { status: 403 });
+  assert.throws(() => recordPresence(state, attendance(other, true), second, 83_000), { status: 403 });
+  const removed = presentRoom(state, second, false, false, 83_000);
+  assert.equal(removed.ownEntry.removed, true);
+  assert.deepEqual(removed.round.participants.map(({ name }) => name), ["Deniz"]);
+  changeMembership(state, { roundId, entryId: second.id, removed: false }, 84_000);
+  assert.equal(presentRoom(state, second, false, false, 84_000).ownEntry.removed, undefined);
+});
+
+test("participant removal and target configuration require an admin session", async () => {
+  const student = client();
+  const manager = client();
+  const options = { room: "yks", chat: true, manage: "current" };
+  const view = (await student.request(null, options)).data;
+  const roundId = view.round.id;
+  const goal = { intent: "admin.timer", action: "target", minutes: 2, roundId };
+  const membership = { intent: "admin.membership", roundId, entryId: "another", removed: true };
+  assert.equal((await student.request(goal, options)).response.status, 401);
+  assert.equal((await student.request(membership, options)).response.status, 401);
+
+  await manager.request({ intent: "admin.login", password: adminPassword }, options);
+  assert.equal((await manager.request(goal, options)).data.round.targetMinutes, 2);
+  const join = { intent: "participant.save", roundId, name: "Yıldız", focus: "Soru", subject: "tyt-fen" };
+  await student.request(join, options);
+  const started = (await manager.request({ intent: "admin.timer", action: "start", minutes: 5, roundId }, options)).data;
+  const user = started.moderation.entries.find(({ name }) => name === "Yıldız");
+  assert.ok(user.canRemove);
+  assert.equal((await manager.request({ ...membership, entryId: user.id }, options)).response.status, 200);
+  const rejected = (await student.request(null, options)).data;
+  assert.equal(rejected.ownEntry.removed, true);
+  assert.equal(rejected.chat, undefined);
+  assert.equal((await student.request(join, options)).response.status, 403);
+  const chat = { intent: "chat.send", messageId: randomUUID(), text: "Oturum" };
+  assert.equal((await student.request(chat, options)).response.status, 403);
 });

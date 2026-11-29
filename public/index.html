@@ -63,6 +63,7 @@
           <button class="plain-button" id="retry" type="button">Yenile</button>
         </div>
 
+        <p class="notice error-notice" id="removed-notice" role="status" hidden>Yönetici bu oturumdaki katılımını sonlandırdı. Yeni oturum açıldığında tekrar katılabilirsin.</p>
         <div class="workspace-layout" id="workspace-layout">
           <div class="room-grid" id="room-grid">
             <section class="panel timer-panel" aria-labelledby="timer-heading">
@@ -111,6 +112,7 @@
                 <button class="button button-primary full-width" id="save-focus" type="submit" disabled><span class="icon" id="save-icon" aria-hidden="true">add</span><span id="save-label">Odaya katıl</span></button>
                 <p class="form-feedback" id="focus-feedback" role="status" hidden></p>
                 <p class="form-feedback" id="entry-visibility" role="status" hidden>Bu katılımı yalnızca sen ve yönetici görebilirsiniz.</p>
+                <p class="form-feedback" id="room-target-status" hidden></p>
               </form>
               <a class="quiet-link personal-link" href="/bireysel" data-room-link="/bireysel"><span class="icon" aria-hidden="true">timer</span>Kendi sayacınla çalış</a>
 
@@ -155,6 +157,15 @@
                 <button class="button button-outline full-width" id="finish-round" type="button" hidden><span class="icon" aria-hidden="true">stop</span>Oturumu bitir</button>
               </form>
               <p class="form-feedback" id="admin-feedback" role="status" hidden></p>
+              <form id="target-form" class="stack-form target-form" method="post" hidden>
+                <label for="target-minutes">Hedef süre (dakika)</label>
+                <div class="manual-duration">
+                  <input id="target-minutes" type="number" min="0" max="120" step="1" value="0" inputmode="numeric" aria-describedby="target-help" required>
+                  <button class="button button-quiet" id="save-target" type="submit">Hedefi kaydet</button>
+                </div>
+                <p class="duration-help" id="target-help">0 girerek hedefi kapatabilirsin.</p>
+                <p class="form-feedback" id="target-feedback" role="status" hidden></p>
+              </form>
             </section>
 
             <section class="panel focus-panel" id="solo-panel" aria-labelledby="solo-heading" hidden>
@@ -162,6 +173,13 @@
               <h2 id="solo-heading">Kendi çalışma tempon</h2>
               <p class="panel-description">Odak süreni seç, ardından kısa bir mola ver.</p>
               <form id="solo-form" class="stack-form" method="post">
+                <div class="field" id="solo-subject-field" hidden>
+                  <label for="solo-subject">Çalışacağın ders</label>
+                  <div class="select-wrap">
+                    <select id="solo-subject"></select>
+                    <span class="icon" aria-hidden="true">expand_more</span>
+                  </div>
+                </div>
                 <div class="mode-buttons" aria-label="Sayaç türü">
                   <button class="duration-option" data-solo-mode="focus" type="button" aria-pressed="true">Odak</button>
                   <button class="duration-option" data-solo-mode="break" type="button" aria-pressed="false">Mola</button>
@@ -213,6 +231,7 @@
                 <span class="icon" aria-hidden="true">expand_more</span>
               </div>
             </div>
+            <p class="moderation-feedback panel-description" id="moderation-target" hidden></p>
             <p class="form-feedback moderation-feedback" id="moderation-feedback" role="status" hidden></p>
             <div class="empty-state" id="moderation-empty"><span class="icon" aria-hidden="true">groups</span><div><strong>Katılım kaydı yok</strong><p>Bir katılımcı hedefini kaydettiğinde burada görünecek.</p></div></div>
             <ul class="moderation-list" id="moderation-list" hidden></ul>
@@ -236,7 +255,67 @@
             <ul class="people-list" id="people-list" hidden></ul>
           </section>
 
-          <section class="panel history-panel" id="history-panel" aria-labelledby="history-heading" hidden>
+          <section class="panel study-panel" id="personal-history" aria-labelledby="personal-history-heading" hidden>
+            <div class="panel-heading">
+              <div class="people-title">
+                <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">schedule</span></span>
+                <div><h2 id="personal-history-heading">Kişisel oturum geçmişi</h2><p id="analytics-scope">Bu tarayıcıdaki odak ve mola kayıtların.</p></div>
+              </div>
+            </div>
+            <div class="study-toolbar">
+              <div class="study-tabs" role="group" aria-label="Grafik dönemi">
+                <button type="button" data-study-period="day" aria-pressed="false">Günlük</button>
+                <button type="button" data-study-period="week" aria-pressed="true">Haftalık</button>
+                <button type="button" data-study-period="month" aria-pressed="false">Aylık</button>
+                <button type="button" data-study-period="year" aria-pressed="false">Yıllık</button>
+              </div>
+              <div class="select-wrap" id="analytics-subject-field" hidden>
+                <select id="analytics-subject" aria-label="Grafik dersi"></select>
+                <span class="icon" aria-hidden="true">expand_more</span>
+              </div>
+            </div>
+            <div class="study-range">
+              <button type="button" class="button button-quiet" id="analytics-previous">Önceki</button>
+              <strong id="analytics-range" aria-live="polite"></strong>
+              <button type="button" class="button button-quiet" id="analytics-next">Sonraki</button>
+            </div>
+            <div class="analytics-grid">
+              <section class="study-chart" aria-labelledby="study-line-heading">
+                <h3 id="study-line-heading">Zamana göre çalışma</h3>
+                <div class="line-legend">
+                  <span><i class="chart-swatch focus" aria-hidden="true"></i>Odak</span>
+                  <span><i class="chart-swatch break" aria-hidden="true"></i>Mola</span>
+                </div>
+                <canvas id="study-line" tabindex="0" role="img" aria-label="Odak ve mola süreleri çizgi grafiği"></canvas>
+                <p class="panel-description chart-reading" id="chart-reading" aria-live="polite"></p>
+              </section>
+              <section class="study-chart" aria-labelledby="study-donut-heading">
+                <h3 id="study-donut-heading">Süre dağılımı</h3>
+                <div class="study-donut" id="study-donut" role="img" aria-label="Odak ve mola süreleri halka grafiği">
+                  <div><strong id="study-total">0 sn</strong><span>Toplam süre</span></div>
+                </div>
+                <dl class="chart-legend">
+                  <div><dt><span class="chart-swatch focus" aria-hidden="true"></span>Odak</dt><dd id="study-focus">0 sn</dd></div>
+                  <div><dt><span class="chart-swatch break" aria-hidden="true"></span>Mola</dt><dd id="study-break">0 sn</dd></div>
+                </dl>
+              </section>
+            </div>
+            <p class="empty-state study-empty" id="analytics-empty" hidden>Bu dönemde kayıtlı çalışma süren yok.</p>
+            <section class="subject-totals" id="subject-totals" aria-labelledby="subject-totals-heading" hidden>
+              <h3 id="subject-totals-heading">Ders bazında süreler</h3>
+              <div class="study-table-wrap">
+                <table class="study-table"><thead><tr><th>Ders</th><th>Odak</th><th>Mola</th><th>Toplam</th></tr></thead><tbody id="subject-totals-body"></tbody></table>
+              </div>
+            </section>
+            <details class="study-details">
+              <summary>Zaman dilimlerini tablo olarak gör</summary>
+              <div class="study-table-wrap">
+                <table class="study-table"><thead><tr><th>Zaman</th><th>Odak</th><th>Mola</th></tr></thead><tbody id="study-buckets"></tbody></table>
+              </div>
+            </details>
+          </section>
+
+          <section class="panel history-panel public-history" id="history-panel" aria-labelledby="history-heading" hidden>
             <div class="panel-heading">
               <div class="people-title">
                 <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">history</span></span>
@@ -281,6 +360,61 @@
             </form>
           </aside>
         </div>
+        <section class="panel study-panel room-study" id="room-study" aria-labelledby="room-study-heading" hidden>
+          <div class="people-title">
+            <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">schedule</span></span>
+            <div><h2 id="room-study-heading">Kişisel çalışma alanın</h2><p>Ders sürelerini incele veya kendi programını oluştur.</p></div>
+          </div>
+          <div class="heading-actions">
+            <a class="button button-quiet" href="/gecmis" data-room-link="/gecmis">Kişisel geçmiş</a>
+            <a class="button button-primary" href="/program" data-room-link="/program">Çalışma programım</a>
+          </div>
+        </section>
+        <section class="panel study-panel" id="planner-panel" aria-labelledby="planner-heading" hidden>
+          <div class="panel-heading">
+            <div class="people-title">
+              <span class="feature-icon small-feature"><span class="icon" aria-hidden="true">schedule</span></span>
+              <div><h2 id="planner-heading">Çalışma programım</h2><p>Programın bu tarayıcıda saklanır.</p></div>
+            </div>
+          </div>
+          <div class="study-toolbar">
+            <div class="study-tabs" role="group" aria-label="Program dönemi">
+              <button type="button" data-plan-period="day" aria-pressed="false">Günlük</button>
+              <button type="button" data-plan-period="week" aria-pressed="true">Haftalık</button>
+            </div>
+            <div class="study-tabs" id="plan-track-tabs" role="group" aria-label="YKS programı" hidden>
+              <button type="button" data-plan-track="tyt" aria-pressed="false">TYT</button>
+              <button type="button" data-plan-track="ayt" aria-pressed="false">AYT</button>
+              <button type="button" data-plan-track="all" aria-pressed="true">Birlikte</button>
+            </div>
+          </div>
+          <div class="study-range">
+            <button type="button" class="button button-quiet" id="plan-previous">Önceki</button>
+            <strong id="plan-range" aria-live="polite"></strong>
+            <button type="button" class="button button-quiet" id="plan-next">Sonraki</button>
+          </div>
+          <form class="plan-form" id="plan-form" method="post">
+            <div class="field" id="plan-exam-field" hidden>
+              <label for="plan-exam">Sınav</label>
+              <div class="select-wrap"><select id="plan-exam"><option value="tyt">TYT</option><option value="ayt">AYT</option></select><span class="icon" aria-hidden="true">expand_more</span></div>
+            </div>
+            <div class="field">
+              <label for="plan-subject">Ders</label>
+              <div class="select-wrap"><select id="plan-subject" required></select><span class="icon" aria-hidden="true">expand_more</span></div>
+            </div>
+            <div class="field"><label for="plan-date">Tarih</label><input id="plan-date" type="date" required></div>
+            <div class="field"><label for="plan-time">Başlangıç saati</label><input id="plan-time" type="time" required></div>
+            <div class="field"><label for="plan-minutes">Süre (dakika)</label><input id="plan-minutes" type="number" min="1" max="120" step="1" value="25" required></div>
+            <div class="field plan-note"><label for="plan-note">Hedef (isteğe bağlı)</label><input id="plan-note" maxlength="120" placeholder="Örn. 20 soru ve yanlış analizi"></div>
+            <label class="sound-option plan-repeat"><input type="checkbox" id="plan-repeat">Her hafta aynı gün</label>
+            <div class="heading-actions plan-actions">
+              <button class="button button-primary" id="plan-save" type="submit">Programa ekle</button>
+              <button class="button button-quiet" id="plan-cancel" type="button" hidden>Vazgeç</button>
+            </div>
+          </form>
+          <p class="form-feedback" id="plan-feedback" role="status" hidden></p>
+          <div id="plan-calendar" class="plan-calendar" aria-label="Çalışma programı"></div>
+        </section>
       </div>
     </main>
     <div class="toast" id="toast" role="status" hidden><span class="icon" aria-hidden="true">check</span><span id="toast-message"></span></div>

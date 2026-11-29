@@ -4,6 +4,7 @@ import { studyRooms, subjectLabel } from "../public/assets/study-rooms.js";
 const DEFAULT_MINUTES = 25;
 const PARTICIPANT_LIMIT = 200;
 const HISTORY_LIMIT = 12;
+const PRESENCE_WINDOW = 38_000;
 
 export class RequestError extends Error {
   constructor(status, message) {
@@ -36,13 +37,76 @@ function statusOf(round, now) {
   return round.endsAt > now ? "running" : "finished";
 }
 
+function activeElapsed(round, now) {
+  if (round.startedAt === null) return 0;
+  const total = round.durationMinutes * 60_000;
+  if (round.finishedAt !== null) return round.finishedElapsedMs ?? 0;
+  return Math.max(0, total - (round.pausedMs ?? Math.max(0, round.endsAt - now)));
+}
+
+function attendedMs(round, entry, now) {
+  const time = entry.attendance;
+  if (!time) return null;
+  if (!Number.isFinite(time.seenAt)) return time.ms;
+  const overlap = Math.min(now, time.seenAt + PRESENCE_WINDOW) -
+    Math.max(time.seenAt, round.startedAt ?? now);
+  const recent = Math.min(overlap, activeElapsed(round, now) - time.elapsed);
+  return time.ms + Math.max(0, recent);
+}
+
+function mayRemove(round, entry, now) {
+  const measured = attendedMs(round, entry, now);
+  return !entry.removed && round.targetMinutes > 0 && statusOf(round, now) !== "waiting" &&
+    measured !== null && measured < round.targetMinutes * 60_000;
+}
+
+export function recordPresence(state, body, participant, now) {
+  const { round } = state;
+  checkCurrentRound(round, body.roundId);
+  if (typeof body.present !== "boolean" || typeof body.token !== "string" || !/^[a-f\d-]{36}$/i.test(body.token) ||
+      !Number.isSafeInteger(body.sequence) || body.sequence < 1) {
+    throw new RequestError(400, "Geçersiz katılım bildirimi.");
+  }
+  const entry = round.participants.find(({ id }) => id === participant.id);
+  if (!entry || entry.removed) throw new RequestError(403, "Bu oturumda etkin bir katılım kaydın gerekli.");
+  if (!round.targetMinutes) return;
+  const current = entry.attendance;
+  if (current?.token === body.token && body.sequence <= current.sequence) return;
+  if (!body.present && current?.token !== body.token) return;
+  const status = statusOf(round, now);
+  const present = body.present && ["waiting", "running"].includes(status);
+  entry.attendance = {
+    ms: attendedMs(round, entry, now) ?? 0,
+    token: body.token,
+    sequence: body.sequence,
+    ...(present ? { seenAt: now, elapsed: activeElapsed(round, now) } : {}),
+  };
+}
+
+export function changeMembership(state, body, now) {
+  const { round } = state;
+  checkCurrentRound(round, body.roundId);
+  const entry = round.participants.find(({ id }) => id === body.entryId);
+  if (!entry) throw new RequestError(404, "Katılım kaydı bulunamadı.");
+  if (typeof body.removed !== "boolean") throw new RequestError(400, "Geçersiz oda işlemi.");
+  if (body.removed && !mayRemove(round, entry, now)) {
+    throw new RequestError(409, "Yalnızca hedefin altında ölçümü olan katılımcılar çıkarılabilir.");
+  }
+  if (body.removed) entry.attendance = { ms: attendedMs(round, entry, now) };
+  entry.removed = body.removed;
+}
+
 function summaryOf(round) {
   return {
     id: round.id,
     startedAt: round.startedAt,
     endedAt: round.finishedAt ?? round.endsAt,
     durationMinutes: round.durationMinutes,
-    participants: round.participants,
+    ...(round.targetMinutes ? { targetMinutes: round.targetMinutes } : {}),
+    participants: round.participants.map((entry) => ({
+      ...entry,
+      attendedMs: attendedMs(round, entry, round.finishedAt ?? round.endsAt),
+    })),
   };
 }
 
@@ -55,16 +119,20 @@ function legacyId(index) {
   return "eski-kayit-" + index;
 }
 
-function moderationOf(state, target, room) {
+function moderationOf(state, target, room, now) {
   const { round, history } = state;
   const selected = target === "current" ? round : history.find(({ id }) => id === target);
   return {
     roundId: selected?.id ?? null,
+    targetMinutes: selected?.targetMinutes ?? 0,
     archived: history.map(({ id, endedAt }) => ({ id, endedAt })),
     entries: selected?.participants.map((entry, index) => ({
       ...entryDetails(entry, room),
       id: entry.id ?? legacyId(index),
       hidden: Boolean(entry.hidden),
+      attendedMs: selected === round ? attendedMs(round, entry, now) : entry.attendedMs ?? null,
+      ...(selected === round && entry.removed ? { removed: true } : {}),
+      canRemove: selected === round && mayRemove(round, entry, now),
     })) ?? [],
   };
 }
@@ -75,7 +143,7 @@ export function presentRoom(state, participant, admin, showHistory, now, { roomK
   const status = statusOf(round, now);
   const finished = status === "finished";
   const ownEntry = round.participants.find(({ id }) => id === participant?.id);
-  const visible = (entries) => entries.filter(({ hidden }) => !hidden);
+  const visible = (entries) => entries.filter(({ hidden, removed }) => !hidden && !removed);
   const archive = finished ? [summaryOf(round), ...state.history] : state.history;
   return {
     serverNow: now,
@@ -85,13 +153,18 @@ export function presentRoom(state, participant, admin, showHistory, now, { roomK
       ...entryDetails(ownEntry, room),
       ...(ownEntry.subject ? { subjectId: ownEntry.subject } : {}),
       ...(ownEntry.hidden ? { hidden: true } : {}),
+      ...(ownEntry.removed ? { removed: true } : {}),
+      ...(round.targetMinutes ? { attendedMs: attendedMs(round, ownEntry, now) } : {}),
     } : null,
     round: {
       id: round.id,
       status,
       startedAt: round.startedAt,
       endsAt: status === "running" ? round.endsAt : null,
+      ...(status === "running" ? { activeAt: round.activeAt ?? round.startedAt } : {}),
       pausedMs: status === "paused" ? round.pausedMs : null,
+      ...(status === "paused" && round.pausedAt ? { pausedAt: round.pausedAt } : {}),
+      ...(round.targetMinutes ? { targetMinutes: round.targetMinutes } : {}),
       ...(status === "paused" && round.pausedInBackground ? { pausedInBackground: true } : {}),
       finishedAt: finished ? round.finishedAt ?? round.endsAt : null,
       durationMinutes: round.durationMinutes,
@@ -106,7 +179,7 @@ export function presentRoom(state, participant, admin, showHistory, now, { roomK
         participants: visible(item.participants).map((entry) => entryDetails(entry, room)),
       })),
     } : {}),
-    ...(admin && manage ? { moderation: moderationOf(state, manage, room) } : {}),
+    ...(admin && manage ? { moderation: moderationOf(state, manage, room, now) } : {}),
   };
 }
 
@@ -158,12 +231,17 @@ export function saveEntry(state, body, participant, now, roomKey = "ybst") {
 
   const existing = round.participants.find(({ id }) => id === participant.id);
   if (existing) {
+    if (existing.removed) throw new RequestError(403, "Odaya katılımın bu oturum için sonlandırıldı.");
+    if (round.targetMinutes && !existing.attendance) existing.attendance = { ms: 0 };
     Object.assign(existing, details);
   } else {
     if (round.participants.length >= PARTICIPANT_LIMIT) {
       throw new RequestError(409, "Bu oturumun katılımcı sınırına ulaşıldı.");
     }
-    round.participants.push({ id: participant.id, ...details });
+    round.participants.push({
+      id: participant.id, ...details,
+      ...(round.targetMinutes ? { attendance: { ms: 0 } } : {}),
+    });
   }
   return name;
 }
@@ -187,10 +265,11 @@ function setController(round, controller) {
   delete round.pausedInBackground;
 }
 
-function validateMinutes(minutes) {
+function validateMinutes(minutes, targetMinutes = 0) {
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
     throw new RequestError(400, "Odak süresi 1 ile 120 dakika arasında olmalı.");
   }
+  if (minutes < targetMinutes) throw new RequestError(400, "Odak süresi hedef süreden kısa olamaz.");
   return minutes;
 }
 
@@ -199,15 +278,24 @@ export function changeRound(state, body, now) {
   checkCurrentRound(round, body.roundId);
   const status = statusOf(round, now);
   switch (body.action) {
+    case "target":
+      if (status !== "waiting") break;
+      if (!Number.isInteger(body.minutes) || body.minutes < 0 || body.minutes > round.durationMinutes) {
+        throw new RequestError(400, "Hedef süre 0 ile " + round.durationMinutes + " dakika arasında olmalı.");
+      }
+      round.targetMinutes = body.minutes;
+      for (const entry of round.participants) entry.attendance = { ms: 0 };
+      return;
     case "duration":
       if (status !== "waiting") break;
-      round.durationMinutes = validateMinutes(body.minutes);
+      round.durationMinutes = validateMinutes(body.minutes, round.targetMinutes);
       return;
     case "start": {
       if (status !== "waiting") break;
-      const minutes = validateMinutes(body.minutes === undefined ? round.durationMinutes : body.minutes);
+      const minutes = validateMinutes(body.minutes === undefined ? round.durationMinutes : body.minutes, round.targetMinutes);
       round.durationMinutes = minutes;
       round.startedAt = now;
+      round.activeAt = now;
       round.endsAt = now + minutes * 60_000;
       setController(round, body.controller);
       return;
@@ -220,6 +308,7 @@ export function changeRound(state, body, now) {
       }
       if (status !== "running") break;
       round.pausedMs = round.endsAt - now;
+      round.pausedAt = now;
       round.endsAt = null;
       setController(round);
       if (background) round.pausedInBackground = true;
@@ -228,11 +317,14 @@ export function changeRound(state, body, now) {
     case "resume":
       if (status !== "paused") break;
       round.endsAt = now + round.pausedMs;
+      round.activeAt = now;
       round.pausedMs = null;
+      delete round.pausedAt;
       setController(round, body.controller);
       return;
     case "finish":
       if (status !== "running" && status !== "paused") break;
+      round.finishedElapsedMs = activeElapsed(round, now);
       round.finishedAt = now;
       round.endsAt = null;
       round.pausedMs = null;

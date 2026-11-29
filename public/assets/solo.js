@@ -1,5 +1,8 @@
 import { paintPhase, paintTime } from "./timer-display.js";
 import { watchBackground } from "./foreground.js";
+import { saveStudyInterval } from "./study-data.js";
+import { fillSubjectOptions } from "./subject-options.js";
+import { subjectLabel } from "./study-rooms.js";
 
 const storageKey = "ybst-personal-timer-v1";
 const modes = {
@@ -18,7 +21,7 @@ function validMinutes(value, mode) {
   return Number.isInteger(value) && value >= 1 && value <= modes[mode].max;
 }
 
-export function startPersonalTimer() {
+export function startPersonalTimer(roomKey, room) {
   const form = byId("solo-form");
   const minutesInput = byId("solo-minutes");
   const modeButtons = Array.from(form.querySelectorAll("[data-solo-mode]"));
@@ -27,6 +30,7 @@ export function startPersonalTimer() {
   const reset = byId("solo-reset");
   const sound = byId("solo-sound");
   const timerNote = byId("solo-feedback");
+  const subjectInput = byId("solo-subject");
   let owner = crypto.randomUUID();
   try {
     owner = sessionStorage.getItem("ybst-personal-timer-tab") ?? owner;
@@ -39,6 +43,11 @@ export function startPersonalTimer() {
   if (state.timer?.status === "running" && !state.timer.owner) {
     state.timer.owner = owner;
     save();
+  }
+
+  if (room.groups) {
+    fillSubjectOptions(subjectInput, room);
+    subjectInput.value = state.subjects?.[roomKey] ?? "";
   }
 
   byId("timer-heading").textContent = "Kişisel sayaç";
@@ -136,6 +145,11 @@ export function startPersonalTimer() {
     minutesInput.max = settings.max;
     minutesInput.value = minutes[mode];
     minutesInput.disabled = active;
+    const subjectVisible = Boolean(room.groups) && (!active || timer.room === roomKey);
+    byId("solo-subject-field").hidden = !subjectVisible;
+    subjectInput.disabled = !subjectVisible || active;
+    subjectInput.required = subjectVisible;
+    if (active && timer.subject && timer.room === roomKey) subjectInput.value = timer.subject;
     byId("solo-duration").hidden = active;
     actions.querySelector(".icon").textContent = running ? "pause" : "play_arrow";
     actions.querySelector("span:last-child").textContent = running ? "Duraklat" : paused ? "Devam et"
@@ -159,6 +173,14 @@ export function startPersonalTimer() {
     paintTime(remaining, total);
   }
 
+  function recordUntil(timer, until) {
+    if (timer?.status !== "running" || !timer.segment) return;
+    saveStudyInterval({
+      id: timer.segment, room: timer.room, subject: timer.subject, mode: state.mode,
+      from: timer.from, to: Math.min(timer.endsAt, until),
+    });
+  }
+
   function finishIfDue() {
     const { timer } = state;
     if (timer?.status !== "running" || timer.endsAt > Date.now()) return;
@@ -168,6 +190,7 @@ export function startPersonalTimer() {
       render();
       return;
     }
+    recordUntil(timer, timer.endsAt);
     if (state.mode === "focus") {
       const day = dayOf(timer.endsAt);
       let progress = state.daily.find((value) => value.day === day);
@@ -178,13 +201,14 @@ export function startPersonalTimer() {
       progress.count += 1;
       progress.minutes += state.minutes.focus;
     }
-    state.timer = { id: timer.id, status: "finished" };
+    state.timer = { id: timer.id, room: timer.room, subject: timer.subject, status: "finished" };
     save();
     render();
     notify();
   }
 
   function resetTo(mode) {
+    recordUntil(state.timer, Date.now());
     state.mode = mode;
     state.timer = null;
     save();
@@ -209,8 +233,9 @@ export function startPersonalTimer() {
       finishIfDue();
       return;
     }
+    recordUntil(timer, Date.now());
     state.timer = {
-      id: timer.id, status: "paused", remaining,
+      id: timer.id, room: timer.room, subject: timer.subject, status: "paused", remaining,
       ...(background ? { pausedInBackground: true } : {}),
     };
     save();
@@ -228,14 +253,21 @@ export function startPersonalTimer() {
       return;
     }
     if (timer?.status === "paused") {
-      state.timer = { id: timer.id, owner, status: "running", endsAt: now + timer.remaining };
+      state.timer = {
+        id: timer.id, owner, status: "running", endsAt: now + timer.remaining,
+        room: timer.room ?? roomKey, subject: timer.subject ?? "", segment: crypto.randomUUID(), from: now,
+      };
     } else {
+      const chosen = subjectLabel(room, subjectInput.value) ? subjectInput.value : "";
       if (timer?.status === "finished") {
         state.mode = state.mode === "focus" ? "break" : "focus";
       } else {
         state.minutes[state.mode] = minutesInput.valueAsNumber;
       }
-      state.timer = { id: crypto.randomUUID(), owner, status: "running", endsAt: now + state.minutes[state.mode] * 60_000 };
+      state.timer = {
+        id: crypto.randomUUID(), owner, status: "running", endsAt: now + state.minutes[state.mode] * 60_000,
+        room: roomKey, subject: chosen, segment: crypto.randomUUID(), from: now,
+      };
     }
     save();
     render();
@@ -246,6 +278,10 @@ export function startPersonalTimer() {
     button.addEventListener("click", () => updateMinutes(modes[state.mode].presets[index]));
   });
   minutesInput.addEventListener("change", () => updateMinutes(minutesInput.valueAsNumber));
+  subjectInput.addEventListener("change", () => {
+    state.subjects = { ...state.subjects, [roomKey]: subjectInput.value };
+    save();
+  });
   reset.addEventListener("click", () => resetTo(state.mode));
   sound.addEventListener("change", () => {
     state.sound = sound.checked;
@@ -271,5 +307,8 @@ export function startPersonalTimer() {
     finishIfDue();
     paintCountdown();
   }, 250);
+  setInterval(() => {
+    if (state.timer?.owner === owner) recordUntil(state.timer, Date.now());
+  }, 10_000);
   setInterval(renderProgress, 60_000);
 }

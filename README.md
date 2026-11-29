@@ -9,7 +9,8 @@ YBST Uygulama ve Platform Geliştirme ekibinin ortak çalışma platformu. YBST,
 | /lgs | Sözel ve sayısal ders seçimi ile ortak çalışma |
 | /bireysel | Kişisel odak, mola, isteğe bağlı sesli uyarı ve günlük ilerleme |
 | /admin | Oda seçimi, sayaç, oturum ve katılım görünürlüğü yönetimi |
-| /gecmis | Seçilen odanın tamamlanan son 12 oturumu |
+| /gecmis | Kişisel süre grafikleri ve seçilen odanın son 12 ortak oturumu |
+| /program?room=yks veya /program?room=lgs | Kişisel günlük ve haftalık çalışma programı |
 | /api/room | Ortak oda durumu ve oda işlemleri |
 
 Her ortak oturumda 200 kişilik katılım sınırı vardır. YKS ve LGS odalarında takma ad ve ders seçimiyle katılım sağlanır. Katılımcı isterse kısa bir hedef ekler. Takma adlar katılım anında, seçilen dersler ve hedefler oturum bitince görünür. Yönetici, geçerli ve arşivlenmiş oturumlardaki katılımları gizleyebilir veya yeniden gösterebilir. [ÖSYM YKS kılavuzu](https://www.osym.gov.tr/2026yuksekogretim-kurumlari-sinavi-yks-kilavuzu) · [MEB LGS uygulama kılavuzu](https://www.meb.gov.tr/meb_iys_dosyalar/2026_04/03170012_LGS_Basvuru_ve_Uygulama_Kilavuzu_2026_.pdf)
@@ -25,6 +26,16 @@ YBST, YKS ve LGS ziyaretçileri kendi odalarının son 60 mesajını görebilir.
 ### Ortak sayaçta otomatik duraklatma
 
 Ortak sayaç, başlatan veya devam ettiren yönetici sekmesi arka plana geçince duraklar. Yönetici platformun sayfalarını aynı sekmede gezebilir ve yönetim panelindeki **Devam et** düğmesiyle duraklatılan oturumu sürdürebilir. Tarayıcı arka plana geçişi algılar, yönetici sekmesi ortak odaya duraklatma isteğini gönderir. [Tarayıcı görünürlük olayı](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event)
+
+### Kişisel geçmiş ve program
+
+Kişisel geçmiş, oda ve dönem seçerek günlük, haftalık, aylık ve yıllık odak ve mola sürelerine bakmayı sağlar. Çizgi grafiğinde zaman dilimleri, halka grafiğinin ortasında dönem toplamı yer alır. YKS ve LGS odalarında ders filtresi ve ders bazlı süre tablosu vardır. Yeni kayıtlar, etkin ortak odadaki odak süresinden ve ders seçilerek kullanılan bireysel odak ve mola sayaçlarından oluşturulur. Ayrıntılı kayıtlar ve planlar kullanılan tarayıcıda saklanır.
+
+YKS ve LGS odasındaki **Kişisel çalışma alanın** bölümünden program açılır. Tarihi, saati, dersi ve süreyi seçerek kayıt ekleyebilir, kaydı her hafta tekrarlatabilirsin. YKS programındaki **TYT** ve **AYT** görünümleri ayrı düzenlenir. **Birlikte** görünümü iki programı aynı takvimde gösterir.
+
+### Hedef süre ve katılım
+
+Yönetici, oda hazırlık durumundayken **Hedef süre** alanına oturum süresine kadar bir dakika değeri girer. 0, hedefi kapatır. Oturum başladıktan sonra panel katılımcıların etkin oda süresini gösterir. Yönetici hedefin altında bulunan kişiyi o oturumdan çıkarabilir veya katılımı geri alabilir. Arka planda geçirilen süre ölçümün dışında kalır. Çıkarma kaydı aynı oturumdaki katılımı ve sohbete erişimi durdurur.
 
 ## Bileşenler
 

@@ -20,6 +20,10 @@ export function postChatMessage(state, body, participant, admin, roomKey, now) {
     throw new RequestError(400, "Mesaj kimliği geçersiz.");
   }
 
+  if (!admin && state.round.participants.some(({ id, removed }) => id === participant.id && removed)) {
+    throw new RequestError(403, "Odaya katılımın bu oturum için sonlandırıldı.");
+  }
+
   const authorId = admin ? "admin" : participant.id;
   const text = cleanText(body.text, MESSAGE_LENGTH, "Mesajını");
   const currentName = admin ? "Yönetici" : roomNickname(state, participant, roomKey);
