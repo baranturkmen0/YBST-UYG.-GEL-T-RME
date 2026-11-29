@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { after, before, test } from "node:test";
 import { roomHandler } from "../api/room.js";
@@ -34,13 +34,14 @@ after(() => new Promise((resolve) => server.close(resolve)));
 function client() {
   const cookies = new Map();
   return {
-    async request(body, { fetchOrigin = origin, history = false, cookieOverride, room, manage } = {}) {
+    async request(body, { fetchOrigin = origin, history = false, cookieOverride, room, manage, chat } = {}) {
       const headers = { Cookie: cookieOverride ?? Array.from(cookies.values()).join("; ") };
       if (body) Object.assign(headers, { Origin: fetchOrigin, "Content-Type": "application/json" });
       const url = new URL("/api/room", origin);
       if (history) url.searchParams.set("history", "1");
       if (room) url.searchParams.set("room", room);
       if (manage) url.searchParams.set("manage", manage);
+      if (chat) url.searchParams.set("chat", "1");
       const response = await fetch(url, { headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
       for (const cookie of response.headers.getSetCookie()) {
         const value = cookie.split(";")[0];
@@ -243,4 +244,63 @@ test("an admin can save a custom duration for the shared waiting timer", async (
   assert.equal(started.status, "running");
   assert.equal(started.endsAt - started.startedAt, 37 * 60_000);
   assert.equal((await admin.request({ ...change, minutes: 19 }, options)).response.status, 409);
+});
+
+test("room chat separates messages, keeps nicknames and deduplicates a retry", async () => {
+  const student = client();
+  const visitor = client();
+  const manager = client();
+  const yks = { room: "yks", chat: true };
+  const lgs = { room: "lgs", chat: true };
+  const action = {
+    intent: "chat.send", messageId: randomUUID(), name: "Gezgin",
+    text: "Bugün 20 soru çözüyorum.",
+  };
+  assert.equal((await student.request(action, yks)).response.status, 401);
+  assert.equal((await student.request(null, yks)).data.chat.needsName, true);
+  assert.equal((await student.request({ ...action, text: "https://example.com" }, yks)).response.status, 400);
+  const sent = (await student.request(action, yks)).data.chat;
+  assert.equal(sent.needsName, false);
+  assert.equal(sent.messages[0].name, "Gezgin");
+  assert.equal(sent.messages[0].own, true);
+  assert.equal((await student.request(action, yks)).data.chat.messages.length, 1);
+  assert.equal((await student.request({ ...action, messageId: randomUUID() }, yks)).response.status, 429);
+
+  const read = (await visitor.request(null, yks)).data.chat;
+  assert.equal(read.messages[0].text, action.text);
+  assert.equal(read.messages[0].own, false);
+  assert.equal(read.messages[0].authorId, undefined);
+  assert.deepEqual((await visitor.request(null, lgs)).data.chat.messages, []);
+  assert.equal((await student.request(null, lgs)).data.chat.needsName, true);
+  assert.equal((await visitor.request(null, { room: "yks" })).data.chat, undefined);
+
+  const hide = { intent: "admin.chat", messageId: action.messageId, hidden: true };
+  assert.equal((await visitor.request(hide, yks)).response.status, 401);
+  const panel = { ...yks, manage: "current" };
+  await manager.request({ intent: "admin.login", password: adminPassword }, panel);
+  assert.equal((await manager.request(hide, panel)).data.chat.messages[0].hidden, true);
+  assert.deepEqual((await visitor.request(null, yks)).data.chat.messages, []);
+  assert.equal((await manager.request({ ...hide, hidden: false }, panel)).data.chat.messages[0].hidden, undefined);
+});
+
+test("only a current shared clock controller can pause it on leaving the foreground", () => {
+  const state = emptyRoom();
+  const roundId = state.round.id;
+  const original = randomUUID();
+  const next = randomUUID();
+
+  changeRound(state, { action: "start", minutes: 1, roundId, controller: original }, 1000);
+  const onLeave = (controller) => ({ action: "background", roundId, controller });
+  assert.throws(() => changeRound(state, onLeave(next), 11_000), { status: 409 });
+  changeRound(state, onLeave(original), 11_000);
+  const paused = presentRoom(state, null, false, false, 21_000).round;
+  assert.equal(paused.pausedMs, 50_000);
+  assert.equal(paused.pausedInBackground, true);
+  assert.equal(paused.controller, undefined);
+  changeRound(state, { action: "resume", roundId, controller: next }, 21_000);
+  assert.throws(() => changeRound(state, onLeave(original), 22_000), { status: 409 });
+  const running = presentRoom(state, null, false, false, 22_000).round;
+  assert.equal(running.status, "running");
+  assert.equal(running.endsAt, 71_000);
+  assert.equal(running.pausedInBackground, undefined);
 });

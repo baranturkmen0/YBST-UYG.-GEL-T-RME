@@ -1,4 +1,5 @@
 import { paintPhase, paintTime } from "./timer-display.js";
+import { watchBackground } from "./foreground.js";
 
 const storageKey = "ybst-personal-timer-v1";
 const modes = {
@@ -26,8 +27,19 @@ export function startPersonalTimer() {
   const reset = byId("solo-reset");
   const sound = byId("solo-sound");
   const timerNote = byId("solo-feedback");
+  let owner = crypto.randomUUID();
+  try {
+    owner = sessionStorage.getItem("ybst-personal-timer-tab") ?? owner;
+    sessionStorage.setItem("ybst-personal-timer-tab", owner);
+  } catch {
+    // The current page can still own its timer without session storage.
+  }
   let audio;
   let state = restore() ?? initialState();
+  if (state.timer?.status === "running" && !state.timer.owner) {
+    state.timer.owner = owner;
+    save();
+  }
 
   byId("timer-heading").textContent = "Kişisel sayaç";
   byId("timer-people").textContent = "Bireysel çalışma";
@@ -130,8 +142,10 @@ export function startPersonalTimer() {
       : complete ? modes[nextMode].action : settings.action;
     reset.hidden = !active && !complete;
     sound.checked = state.sound;
-    timerNote.hidden = !complete;
-    timerNote.textContent = mode === "focus" ? "Tamamlanan odak turun kaydedildi." : "Hazır olduğunda yeni bir odak turu başlat.";
+    timerNote.hidden = !complete && !timer?.pausedInBackground;
+    timerNote.textContent = timer?.pausedInBackground
+      ? "Sayaç arka planda durdu. Hazır olduğunda Devam et düğmesine bas."
+      : mode === "focus" ? "Tamamlanan odak turun kaydedildi." : "Hazır olduğunda yeni bir odak turu başlat.";
     renderProgress();
     paintCountdown();
   }
@@ -185,6 +199,24 @@ export function startPersonalTimer() {
     render();
   }
 
+  function pauseRunning(background = false) {
+    const latest = restore() ?? state;
+    const { timer } = latest;
+    if (timer?.status !== "running" || (background && timer.owner !== owner)) return;
+    state = latest;
+    const remaining = timer.endsAt - Date.now();
+    if (remaining <= 0) {
+      finishIfDue();
+      return;
+    }
+    state.timer = {
+      id: timer.id, status: "paused", remaining,
+      ...(background ? { pausedInBackground: true } : {}),
+    };
+    save();
+    render();
+  }
+
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     unlockAudio();
@@ -192,20 +224,18 @@ export function startPersonalTimer() {
     const now = Date.now();
 
     if (timer?.status === "running") {
-      if (timer.endsAt <= now) {
-        finishIfDue();
-        return;
-      }
-      state.timer = { id: timer.id, status: "paused", remaining: timer.endsAt - now };
-    } else if (timer?.status === "paused") {
-      state.timer = { id: timer.id, status: "running", endsAt: now + timer.remaining };
+      pauseRunning();
+      return;
+    }
+    if (timer?.status === "paused") {
+      state.timer = { id: timer.id, owner, status: "running", endsAt: now + timer.remaining };
     } else {
       if (timer?.status === "finished") {
         state.mode = state.mode === "focus" ? "break" : "focus";
       } else {
         state.minutes[state.mode] = minutesInput.valueAsNumber;
       }
-      state.timer = { id: crypto.randomUUID(), status: "running", endsAt: now + state.minutes[state.mode] * 60_000 };
+      state.timer = { id: crypto.randomUUID(), owner, status: "running", endsAt: now + state.minutes[state.mode] * 60_000 };
     }
     save();
     render();
@@ -234,6 +264,7 @@ export function startPersonalTimer() {
     render();
   });
 
+  watchBackground(() => pauseRunning(true));
   finishIfDue();
   render();
   setInterval(() => {

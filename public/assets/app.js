@@ -1,5 +1,7 @@
 import { resolveRoom, roomPage, studyRooms } from "./study-rooms.js";
 import { paintPhase, paintTime } from "./timer-display.js";
+import { createChat } from "./chat.js";
+import { forgetRoomClock, navigateInPlatform, ownRoomClock, watchSharedTimers } from "./shared-timer.js";
 
 const byId = (id) => document.getElementById(id);
 const pathname = location.pathname.replace(/\/+$/, "") || "/";
@@ -8,6 +10,7 @@ const view = views.get(pathname) ?? "room";
 const adminView = view === "admin";
 const historyView = view === "history";
 const soloView = view === "solo";
+const chatView = view === "room" || adminView;
 const requestedRoom = new URLSearchParams(location.search).get("room");
 const routeRoom = Object.keys(studyRooms).find((key) => studyRooms[key].path === pathname);
 const roomKey = routeRoom ?? (resolveRoom(requestedRoom) ? requestedRoom : "ybst");
@@ -51,6 +54,7 @@ let lastPeople = "";
 let lastHistory = "";
 let lastModeration = "";
 let selectedSession = "current";
+const chatPanel = chatView ? createChat(mutate) : null;
 
 const headings = {
   room: { title: room.title, description: room.description },
@@ -78,6 +82,8 @@ function setupPage() {
   byId("solo-panel").hidden = !soloView;
   byId("solo-progress").hidden = !soloView;
   byId("share-room").hidden = soloView;
+  byId("chat-room").textContent = room.shortName;
+  chatPanel?.render(null, view === "room", true);
 
   if (adminView || historyView) {
     const select = byId("room-select");
@@ -85,7 +91,7 @@ function setupPage() {
       select.add(new Option(config.shortName + " odası", key));
     }
     select.value = roomKey;
-    select.addEventListener("change", () => location.assign(roomPage(pathname, select.value)));
+    select.addEventListener("change", () => navigateInPlatform(roomPage(pathname, select.value)));
     byId("room-switch").hidden = false;
   }
 
@@ -150,6 +156,7 @@ async function requestRoom(body, signal) {
     : { signal, cache: "no-store" };
   const query = new URLSearchParams({ room: roomKey });
   if (historyView) query.set("history", "1");
+  if (chatView) query.set("chat", "1");
   if (adminView) query.set("manage", selectedSession);
   const response = await fetch("/api/room?" + query, options).catch(() => {
     throw new Error("Odaya ulaşılamıyor. Lütfen yeniden dene.");
@@ -167,7 +174,8 @@ function scheduleRefresh() {
   clearTimeout(pollTimeout);
   if (document.hidden) return;
   const active = snapshot?.round.status === "running";
-  pollTimeout = setTimeout(refresh, offline ? 9000 : active ? 5000 : 8000);
+  const chatOpen = view === "room" || (adminView && snapshot?.admin);
+  pollTimeout = setTimeout(refresh, offline ? 9000 : chatOpen ? 4000 : active ? 5000 : 8000);
 }
 
 async function refresh() {
@@ -203,14 +211,16 @@ async function mutate(body, feedbackId, success = "") {
     } else if (body.intent === "admin.logout") {
       snapshot.admin = false;
       renderAdmin();
+      chatPanel?.render(null, false, true);
     }
     if (success) feedback(feedbackId, success);
     return data;
   } catch (error) {
     feedback(feedbackId, error.message, true);
-    if (error.status === 401 && ["admin.timer", "admin.entry"].includes(body.intent)) {
+    if (error.status === 401 && ["admin.timer", "admin.entry", "admin.chat"].includes(body.intent)) {
       snapshot.admin = false;
       renderAdmin();
+      chatPanel?.render(null, false, true);
     }
   } finally {
     pendingWrite = false;
@@ -236,6 +246,7 @@ function refreshControls() {
   for (const option of durationOptions) option.disabled = durationLocked;
   moderationSelect.disabled = locked;
   for (const button of moderationList.querySelectorAll("button")) button.disabled = locked;
+  chatPanel?.setLocked(locked);
 }
 
 function updateCharacterCount() {
@@ -248,6 +259,7 @@ function updateView(data) {
   snapshot = data;
   receivedAt = performance.now();
   setConnectionError();
+  chatPanel?.render(data.chat, view === "room" || data.admin, pendingWrite);
   if (historyView) {
     renderHistory(data.history);
     return;
@@ -271,13 +283,18 @@ function updateView(data) {
     if (room.groups) subjectInput.value = data.ownEntry?.subjectId ?? "";
     feedback("focus-feedback", "");
     updateCharacterCount();
+  } else if (!nameInput.value && data.profile?.name) {
+    nameInput.value = data.profile.name;
   }
   renderRoom();
 }
 
 function renderPhase() {
   const { status, durationMinutes, participants } = snapshot.round;
-  paintPhase(status, phases[status]);
+  const words = snapshot.round.pausedInBackground
+    ? { ...phases[status], note: "Arka planda durdu" }
+    : phases[status];
+  paintPhase(status, words);
   byId("duration-label").textContent = durationMinutes + " dk odak";
   byId("timer-people").textContent = participants.length + " katılımcı";
 }
@@ -347,7 +364,8 @@ function renderAdmin() {
   const action = adminActions[round.status];
   byId("admin-loading").hidden = true;
   byId("admin-heading").textContent = admin ? "Oturum kontrolleri" : "Yönetici girişi";
-  byId("admin-description").textContent = admin ? action.note : "Oturumu başlatmak ve sayacı yönetmek için giriş yap.";
+  const note = round.pausedInBackground ? "Yönetici sekmesi arka plana geçince sayaç durdu." : action.note;
+  byId("admin-description").textContent = admin ? note : "Oturumu başlatmak ve sayacı yönetmek için giriş yap.";
   byId("logout").hidden = !admin;
   loginForm.hidden = admin;
   timerForm.hidden = !admin;
@@ -478,20 +496,28 @@ function setMinutes(minutes) {
 
 for (const option of durationOptions) option.addEventListener("click", () => setMinutes(option.dataset.minutes));
 minutesInput.addEventListener("input", highlightDuration);
-timerForm.addEventListener("submit", (event) => {
+timerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const { status, id } = snapshot.round;
   const saving = event.submitter === saveDuration;
-  return mutate({
+  const action = saving ? "duration" : adminActions[status].action;
+  const controller = action === "start" || action === "resume" ? crypto.randomUUID() : null;
+  const result = await mutate({
     intent: "admin.timer",
-    action: saving ? "duration" : adminActions[status].action,
+    action,
     roundId: id,
     ...(status === "waiting" ? { minutes: minutesInput.valueAsNumber } : {}),
+    ...(controller ? { controller } : {}),
   }, "admin-feedback", saving ? "Süre kaydedildi." : "");
+  if (controller && result?.round.status === "running") ownRoomClock(roomKey, id, controller);
+  if (result && action === "pause") forgetRoomClock(roomKey);
 });
-byId("finish-round").addEventListener("click", () => mutate({
-  intent: "admin.timer", action: "finish", roundId: snapshot.round.id,
-}, "admin-feedback"));
+byId("finish-round").addEventListener("click", async () => {
+  const result = await mutate({
+    intent: "admin.timer", action: "finish", roundId: snapshot.round.id,
+  }, "admin-feedback");
+  if (result) forgetRoomClock(roomKey);
+});
 
 moderationSelect.addEventListener("change", () => {
   selectedSession = moderationSelect.value;
@@ -526,6 +552,7 @@ byId("share-room").addEventListener("click", async () => {
 });
 byId("retry").addEventListener("click", refresh);
 if (!soloView) {
+  window.addEventListener("focus", refresh);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clearTimeout(pollTimeout);
     else void refresh();
@@ -533,6 +560,9 @@ if (!soloView) {
 }
 
 setupPage();
+watchSharedTimers(() => {
+  if (!soloView && !document.hidden) void refresh();
+});
 if (soloView) {
   const { startPersonalTimer } = await import("./solo.js");
   startPersonalTimer();

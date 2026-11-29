@@ -1,10 +1,10 @@
 # Mini Pomodoro · YBST
 
-YBST Uygulama ve Platform Geliştirme ekibinin ortak çalışma platformu. YBST, YKS ve LGS odaları ayrı sayaç ve geçmiş tutar. Bireysel çalışma ekranında öğrenciler kendi odak ve mola sayaçlarını başlatabilir.
+YBST Uygulama ve Platform Geliştirme ekibinin ortak çalışma platformu. YBST, YKS ve LGS odaları ayrı sayaç, sohbet ve geçmiş tutar. Bireysel çalışma ekranında öğrenciler kendi odak ve mola sayaçlarını başlatabilir.
 
 | Yol | İşlev |
 | --- | --- |
-| / | YBST odası, ortak sayaç ve oturum sonuçları |
+| / | YBST odası, ortak sayaç, sohbet ve oturum sonuçları |
 | /yks | TYT, AYT ve YDT ders seçimi ile ortak çalışma |
 | /lgs | Sözel ve sayısal ders seçimi ile ortak çalışma |
 | /bireysel | Kişisel odak, mola, isteğe bağlı sesli uyarı ve günlük ilerleme |
@@ -14,9 +14,17 @@ YBST Uygulama ve Platform Geliştirme ekibinin ortak çalışma platformu. YBST,
 
 Her ortak oturumda 200 kişilik katılım sınırı vardır. YKS ve LGS odalarında takma ad ve ders seçimiyle katılım sağlanır. Katılımcı isterse kısa bir hedef ekler. Takma adlar katılım anında, seçilen dersler ve hedefler oturum bitince görünür. Yönetici, geçerli ve arşivlenmiş oturumlardaki katılımları gizleyebilir veya yeniden gösterebilir. [ÖSYM YKS kılavuzu](https://www.osym.gov.tr/2026yuksekogretim-kurumlari-sinavi-yks-kilavuzu) · [MEB LGS uygulama kılavuzu](https://www.meb.gov.tr/meb_iys_dosyalar/2026_04/03170012_LGS_Basvuru_ve_Uygulama_Kilavuzu_2026_.pdf)
 
-Bireysel sayaç, seçilen süreler ve tamamlanan turlar tarayıcıda saklanır. Sayfa yenilendiğinde sayaç aynı bitiş zamanından devam eder. Yalnızca tamamlanan odak süreleri günlük ilerlemeye eklenir. Günler ve ortak oturum tarihleri Türkiye saatine göre gösterilir. [Bireysel sayaç kodu](public/assets/solo.js)
+Bireysel sayaç, seçilen süreler ve tamamlanan turlar tarayıcıda saklanır. Sekme veya tarayıcı arka plana geçtiğinde sayaç durur. Geri döndüğünde **Devam et** düğmesi kaldığın süreden başlatır. Yalnızca tamamlanan odak süreleri günlük ilerlemeye eklenir. Günler ve ortak oturum tarihleri Türkiye saatine göre gösterilir. [Bireysel sayaç kodu](public/assets/solo.js)
 
 Yönetim panelinde oda hazırlık durumundayken **Süreyi elle ayarla** alanına 1–120 arasında bir dakika değeri gir. **Süreyi kaydet** düğmesi ortak sayaçta hazırlık süresini günceller. **Oturumu başlat** düğmesi alandaki süreyle geri sayımı başlatır.
+
+### Oda sohbeti
+
+YBST, YKS ve LGS ziyaretçileri kendi odalarının son 60 mesajını görebilir. İlk mesajda takma ad seçilir veya odadaki mevcut takma ad kullanılır. Mesajlar 280 karakterle sınırlıdır. Yönetici, paneldeki oda sohbetinden mesaj gizleyebilir ve yeniden görünür yapabilir. [Sohbet kuralları](server/chat.js)
+
+### Ortak sayaçta otomatik duraklatma
+
+Ortak sayaç, başlatan veya devam ettiren yönetici sekmesi arka plana geçince duraklar. Yönetici platformun sayfalarını aynı sekmede gezebilir ve yönetim panelindeki **Devam et** düğmesiyle duraklatılan oturumu sürdürebilir. Tarayıcı arka plana geçişi algılar, yönetici sekmesi ortak odaya duraklatma isteğini gönderir. [Tarayıcı görünürlük olayı](https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event)
 
 ## Bileşenler
 

@@ -1,4 +1,5 @@
 import { resolveRoom } from "../public/assets/study-rooms.js";
+import { moderateChatMessage, postChatMessage, presentChat } from "../server/chat.js";
 import { changeRound, moderateEntry, presentRoom, RequestError, saveEntry } from "../server/room.js";
 import { requireSameOrigin, securityFor } from "../server/security.js";
 import { productionStore, readRoom, recordLoginFailure, updateRoom } from "../server/store.js";
@@ -54,6 +55,7 @@ export function roomHandler(openStore) {
       const roomKey = url.searchParams.get("room") ?? "ybst";
       if (!resolveRoom(roomKey)) throw new RequestError(404, "Çalışma odası bulunamadı.");
       const showHistory = url.searchParams.get("history") === "1";
+      const showChat = url.searchParams.get("chat") === "1";
       const manage = url.searchParams.get("manage");
       const cookies = [];
 
@@ -91,10 +93,23 @@ export function roomHandler(openStore) {
             cookies.push(auth.cookie("admin", "", 0));
             response.setHeader("Set-Cookie", cookies);
             return reply(response, 200, { admin: false });
+          case "chat.send": {
+            const saved = await updateRoom(openStore(), roomKey, (value, now) =>
+              postChatMessage(value, body, participant, admin, roomKey, now));
+            state = saved.value;
+            if (saved.result) {
+              const session = auth.issue("participant", { id: participant.id, name: saved.result, room: roomKey });
+              participant = session.claims;
+              cookies.push(session.cookie);
+            }
+            break;
+          }
           case "admin.timer":
-          case "admin.entry": {
+          case "admin.entry":
+          case "admin.chat": {
             if (!admin) throw new RequestError(401, "Bu işlem için yönetici girişi gerekli.");
-            const change = body.intent === "admin.timer" ? changeRound : moderateEntry;
+            const actions = { "admin.timer": changeRound, "admin.entry": moderateEntry, "admin.chat": moderateChatMessage };
+            const change = actions[body.intent];
             state = (await updateRoom(openStore(), roomKey, (value, now) => change(value, body, now))).value;
             break;
           }
@@ -104,7 +119,9 @@ export function roomHandler(openStore) {
       }
 
       if (cookies.length) response.setHeader("Set-Cookie", cookies);
-      return reply(response, 200, presentRoom(state, participant, admin, showHistory, Date.now(), { roomKey, manage }));
+      const payload = presentRoom(state, participant, admin, showHistory, Date.now(), { roomKey, manage });
+      if (showChat) payload.chat = presentChat(state, participant, admin, roomKey, Boolean(admin && manage));
+      return reply(response, 200, payload);
     } catch (error) {
       if (error instanceof RequestError) return reply(response, error.status, { error: error.message });
       console.error("Pomodoro room request failed:", error?.name);

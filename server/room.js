@@ -92,6 +92,7 @@ export function presentRoom(state, participant, admin, showHistory, now, { roomK
       startedAt: round.startedAt,
       endsAt: status === "running" ? round.endsAt : null,
       pausedMs: status === "paused" ? round.pausedMs : null,
+      ...(status === "paused" && round.pausedInBackground ? { pausedInBackground: true } : {}),
       finishedAt: finished ? round.finishedAt ?? round.endsAt : null,
       durationMinutes: round.durationMinutes,
       participants: visible(round.participants).map((entry) => ({
@@ -115,7 +116,7 @@ function checkCurrentRound(round, roundId) {
   }
 }
 
-function cleanText(value, limit, label) {
+export function cleanText(value, limit, label) {
   if (typeof value !== "string") {
     throw new RequestError(400, label + " yaz.");
   }
@@ -126,11 +127,11 @@ function cleanText(value, limit, label) {
   return text;
 }
 
-function checkContactDetails(value) {
-  const linkOrEmail = /@|https?:\/\/|www\.|\b[\p{L}\d-]+\.(?:com|org|net|edu|gov|tr|io)\b/iu;
+export function checkContactDetails(value, message = "Takma ad ve hedef alanına telefon, e-posta veya bağlantı yazmadan tekrar dene.") {
+  const linkOrEmail = /@|https?:\/\/|www\.|\b[\p{L}\d-]+\.(?:com|org|net|edu|gov|tr|io|me|gg|ly)\b/iu;
   const phone = /(?:\+?90[\s.-]*)?\b0?[\s(]*[2-5]\d{2}\)?(?:[\s.-]*\d){7}\b/u;
   if (linkOrEmail.test(value) || phone.test(value)) {
-    throw new RequestError(400, "Takma ad ve hedef alanına telefon, e-posta veya bağlantı yazmadan tekrar dene.");
+    throw new RequestError(400, message);
   }
 }
 
@@ -177,6 +178,15 @@ export function moderateEntry(state, body) {
   entry.hidden = body.hidden;
 }
 
+function setController(round, controller) {
+  if (typeof controller === "string" && /^[a-f\d-]{36}$/i.test(controller)) {
+    round.controller = controller;
+  } else {
+    delete round.controller;
+  }
+  delete round.pausedInBackground;
+}
+
 function validateMinutes(minutes) {
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120) {
     throw new RequestError(400, "Odak süresi 1 ile 120 dakika arasında olmalı.");
@@ -199,23 +209,34 @@ export function changeRound(state, body, now) {
       round.durationMinutes = minutes;
       round.startedAt = now;
       round.endsAt = now + minutes * 60_000;
+      setController(round, body.controller);
       return;
     }
     case "pause":
+    case "background": {
+      const background = body.action === "background";
+      if (background && (!round.controller || body.controller !== round.controller || status !== "running")) {
+        throw new RequestError(409, "Sayaç başka bir işlemle güncellendi.");
+      }
       if (status !== "running") break;
       round.pausedMs = round.endsAt - now;
       round.endsAt = null;
+      setController(round);
+      if (background) round.pausedInBackground = true;
       return;
+    }
     case "resume":
       if (status !== "paused") break;
       round.endsAt = now + round.pausedMs;
       round.pausedMs = null;
+      setController(round, body.controller);
       return;
     case "finish":
       if (status !== "running" && status !== "paused") break;
       round.finishedAt = now;
       round.endsAt = null;
       round.pausedMs = null;
+      setController(round);
       return;
     case "new":
       if (status !== "finished") break;
